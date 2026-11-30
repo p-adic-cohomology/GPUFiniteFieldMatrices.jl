@@ -1,6 +1,5 @@
-# The fused panel has already reduced the portion of the Schur complement
-# inside kend. Finish the missing outer solves, then restore that small
-# portion after the ordinary Schur update over the whole trailing rectangle.
+# The fused panel has already reduced the Schur complement inside kend.
+# Finish the outer solves and apply the update only to the two outer strips.
 function _pluq_ka_finish_panel!(A, N, opts, start, last, kend, m, n, dinv)
     depth = last - start + 1
     use_subgroup =
@@ -44,12 +43,10 @@ function _pluq_ka_finish_panel!(A, N, opts, start, last, kend, m, n, dinv)
     if last == kend
         pluq_schur_update_rect_gpu!(A, N, start, last, m, n; options = opts)
     else
-        unfinished = (last+1):kend
-        remainder = view(A, unfinished, unfinished)
-        saved = similar(_elementwise_native_root(A), eltype(A), size(remainder))
-        saved .= remainder
-        pluq_schur_update_rect_gpu!(A, N, start, last, m, n; options = opts)
-        remainder .= saved
+        q = _validate_elementwise_modulus(eltype(A), A, N)
+        panel = start:last
+        _pluq_schur_update_block!(A, q, panel, (last+1):m, (kend+1):n, opts)
+        _pluq_schur_update_block!(A, q, panel, (kend+1):m, (last+1):kend, opts)
     end
     return A
 end
@@ -67,6 +64,7 @@ function _pluq_ka_blocked!(A, N, m, n, opts, rectangular::Val)
     slot = similar(native, Int32, 1)
     host = Vector{Int32}(undef, 1)
     max_panel = isqrt(Int(_PLUQ_KA_NO_CANDIDATE) - 1)
+    scratch = nothing
     start, rank = 1, 0
     while start <= stop
         remaining = stop - start + 1
@@ -80,13 +78,27 @@ function _pluq_ka_blocked!(A, N, m, n, opts, rectangular::Val)
             _pluq_ka_finish_panel!(A, N, opts, start, rank, kend, m, n, dinv)
         end
         if rank < kend
-            # A zero diagonal panel does not imply zero rank outside it.
-            # Continue from the fully updated remainder, with complete pivots.
-            rank =
-                _pluq_ka_complete!(A, N, p, q, slot, host, rank + 1, m, n; options = opts)
-            break
+            # A single complete pivot repairs the panel boundary. The rank-one
+            # update leaves the rest ready for a fresh blocked panel.
+            scratch === nothing && (scratch = _pluq_ka_complete_scratch(A, slot))
+            pivot = rank + 1
+            rank = _pluq_ka_complete!(
+                A,
+                N,
+                p,
+                q,
+                slot,
+                host,
+                pivot,
+                m,
+                n;
+                options = opts,
+                last = pivot,
+                scratch,
+            )
+            rank < pivot && break
         end
-        start = kend + 1
+        start = rank + 1
     end
     return Int.(Array(p)), Int.(Array(q)), rank
 end
