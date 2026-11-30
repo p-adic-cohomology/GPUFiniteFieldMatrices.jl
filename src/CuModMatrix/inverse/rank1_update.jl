@@ -21,11 +21,14 @@
     end
 end
 
-# The caller owns the device slot and validates the logical matrix bounds.
-# The kernel reads the slot without synchronizing the launch.
+# The caller has already validated the logical bounds of A. A device slot
+# supplies the pivot predicate without synchronizing the launch.
 function _pluq_ka_launch_rank1!(A, k, m, n, N; pivot_slot = nothing, pivot_limit = 0)
     rows, cols = m - k, n - k
     (rows <= 0 || cols <= 0) && return A
+    if pivot_slot !== nothing
+        _pluq_ka_check_scratch(A, pivot_slot, Int32, 1)
+    end
     backend = KernelAbstractions.get_backend(A)
     # Each Metal SIMD group visits consecutive rows in one column at a time.
     # Reuse the pivot-column load across four updates and bound the final tile.
