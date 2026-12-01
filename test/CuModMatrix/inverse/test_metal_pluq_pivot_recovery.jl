@@ -65,23 +65,19 @@ function check_complete(input, N, S, mode, expected_rank)
     packed, expected_p, expected_q, reference_rank = reference(input, N)
     # Batched submission reads the batch containing the failed search.
     steps = min(expected_rank + 1, min(m, n))
-    batch_reads = cld(steps, FFM._PLUQ_KA_PIVOT_BATCH_SIZE)
     options = FFM.PLUQOptions(pivot_warp_kernel = mode)
-    for (schedule, expected_reads) in (((;), 1), ((; fixed_schedule = false), batch_reads))
-        A = upload(original, S)
-        p, q = FFM._pluq_ka_device_permutations(A, m, n)
-        slot = similar(p, Int32, 1)
-        reads = ProgressReads(Vector{Int32}(undef, 1), 0)
-        rank =
-            FFM._pluq_ka_complete!(A, N, p, q, slot, reads, 1, m, n; options, schedule...)
-        @test rank == reference_rank == expected_rank
-        @test Array(p) == expected_p
-        @test Array(q) == expected_q
-        actual = Array(A)
-        @test actual[1:m, 1:n] == packed
-        check_padding(actual, original, m, n)
-        @test reads.count == expected_reads
-    end
+    A = upload(original, S)
+    p, q = FFM._pluq_ka_device_permutations(A, m, n)
+    slot = similar(p, Int32, 1)
+    reads = ProgressReads(Vector{Int32}(undef, 1), 0)
+    rank = FFM._pluq_ka_complete!(A, N, p, q, slot, reads, 1, m, n; options)
+    @test rank == reference_rank == expected_rank
+    @test Array(p) == expected_p
+    @test Array(q) == expected_q
+    actual = Array(A)
+    @test actual[1:m, 1:n] == packed
+    check_padding(actual, original, m, n)
+    @test reads.count == cld(steps, 64)
 end
 
 function check_windowed(S)
@@ -113,12 +109,12 @@ end
     Metal.allowscalar(false)
     try
         width = KernelInterface.sub_group_size(Metal.MetalBackend())
-        batch = FFM._PLUQ_KA_PIVOT_BATCH_SIZE
+        batch = 64
         m = max(width + 3, 2batch + 1)
         n = m + 5
         full = zeros(Int, m, n)
         for j = 1:m
-            full[m-j+1, j+1] = j + 1
+            full[m-j+1, j+1] = 1 + mod(j, 7)
         end
         full[m-1, 2] = 5
         full[m-1, n] = 4
