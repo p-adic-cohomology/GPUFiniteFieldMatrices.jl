@@ -7,6 +7,9 @@ on CUDA and Metal. It includes elementwise arithmetic, matrix and matrix-vector
 products, finite-field factorizations and inverses, and two-component Karatsuba
 arrays. This package is work-in-progress research software.
 
+The tutorial, API reference, and local build instructions are in the
+[documentation](docs/src/index.md).
+
 ## Getting started
 
 Use Julia 1.12 and load the vendor package for your GPU in the same Julia

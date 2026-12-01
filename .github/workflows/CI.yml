@@ -46,3 +46,24 @@ jobs:
 
       - name: Run package tests in a fresh project view
         run: sh test/run-pkg-test.sh
+
+  docs:
+    name: Build documentation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      JULIA_LOAD_PATH: "@:@stdlib"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.12"
+
+      - name: Instantiate the documentation environment
+        run: julia --startup-file=no --project=docs -e 'using Pkg; Pkg.instantiate()'
+
+      - name: Build the manual
+        run: julia --startup-file=no --project=docs docs/make.jl
