@@ -26,7 +26,7 @@ function recovery_matrix(N)
     return mod.(A, N)
 end
 
-function check_blocked(input, N, S, expected_rank)
+function check_blocked(input, N, S, expected_rank; options = PANEL_OPTIONS)
     original = padded(input)
     m, n = size(input)
     A = FFM.MtlModMatrix{Float32}(
@@ -35,7 +35,7 @@ function check_blocked(input, N, S, expected_rank)
         new_size = (m, n),
         mod = false,
     )
-    F = FFM.pluq!(A; options = PANEL_OPTIONS)
+    F = FFM.pluq!(A; options)
     @test F.LU === A
     @test F.rank == expected_rank
     @test sort(F.p) == collect(1:m)
@@ -44,6 +44,31 @@ function check_blocked(input, N, S, expected_rank)
           mod.(BigInt.(input[F.p, F.q]), N)
     check_padding(Array(parent(A)), original, m, n)
     return F
+end
+
+function check_leading_recovery(S)
+    N = 7
+    options = FFM.PLUQOptions(blocksize = 8, pivot_policy = :leading_columns)
+    rows = [1, 10, 2, 11, 3, 12, 4, 13, 5, 14, 6, 15, 7]
+    cols = [1, 2, 4, 5, 6, 8, 9, 11, 12, 13, 14, 16, 17]
+    input = zeros(Int, 18, 20)
+    for (row, col) in zip(rows, cols)
+        input[row, col] = 1 + mod(col, 6)
+        input[row, col+2] = 4
+    end
+    input[16, :] = mod.(2 .* input[10, :] .+ input[7, :], N)
+    for row = 2:size(input, 1)
+        input[row, :] = mod.(input[row, :] .+ mod(row, N) .* input[1, :], N)
+    end
+    F = check_blocked(input, N, S, length(rows); options)
+    @test F.p[1:9] == rows[1:9]
+    @test F.q[1:9] == cols[1:9]
+
+    sparse = zeros(Int, 10, 12)
+    sparse[9, 10] = 3
+    sparse[10, 11] = 2
+    check_blocked(sparse, N, S, 2; options)
+    check_blocked(zeros(Int, 10, 12), N, S, 0; options)
 end
 
 mutable struct ProgressReads
@@ -157,6 +182,7 @@ end
                 wide = [2 4 6 1 8; 4 8 12 7 3; 6 12 18 9 4]
                 check_blocked(wide, N, S, 3)
                 check_blocked(Matrix(transpose(wide)), N, S, 3)
+                check_leading_recovery(S)
 
                 for mode in (:ballot, :shfl)
                     check_complete(full, N, S, mode, m)
