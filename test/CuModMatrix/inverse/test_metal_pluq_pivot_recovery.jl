@@ -62,23 +62,26 @@ Base.getindex(host::ProgressReads, i::Int) = host.value[i]
 function check_complete(input, N, S, mode, expected_rank)
     original = padded(input)
     m, n = size(input)
-    A = upload(original, S)
-    p, q = FFM._pluq_ka_device_permutations(A, m, n)
-    slot = similar(p, Int32, 1)
-    reads = ProgressReads(Vector{Int32}(undef, 1), 0)
-    options = FFM.PLUQOptions(pivot_warp_kernel = mode)
-    rank = FFM._pluq_ka_complete!(A, N, p, q, slot, reads, 1, m, n; options)
     packed, expected_p, expected_q, reference_rank = reference(input, N)
-    @test rank == reference_rank == expected_rank
-    @test Array(p) == expected_p
-    @test Array(q) == expected_q
-    actual = Array(A)
-    @test actual[1:m, 1:n] == packed
-    check_padding(actual, original, m, n)
-    # A singular factorization reads the batch containing the failed pivot,
-    # even when that batch starts immediately after a fully successful one.
-    steps = rank == min(m, n) ? rank : rank + 1
-    @test reads.count == cld(steps, FFM._PLUQ_KA_PIVOT_BATCH_SIZE)
+    # Batched submission reads the batch containing the failed search.
+    steps = min(expected_rank + 1, min(m, n))
+    batch_reads = cld(steps, FFM._PLUQ_KA_PIVOT_BATCH_SIZE)
+    options = FFM.PLUQOptions(pivot_warp_kernel = mode)
+    for (schedule, expected_reads) in (((;), 1), ((; fixed_schedule = false), batch_reads))
+        A = upload(original, S)
+        p, q = FFM._pluq_ka_device_permutations(A, m, n)
+        slot = similar(p, Int32, 1)
+        reads = ProgressReads(Vector{Int32}(undef, 1), 0)
+        rank =
+            FFM._pluq_ka_complete!(A, N, p, q, slot, reads, 1, m, n; options, schedule...)
+        @test rank == reference_rank == expected_rank
+        @test Array(p) == expected_p
+        @test Array(q) == expected_q
+        actual = Array(A)
+        @test actual[1:m, 1:n] == packed
+        check_padding(actual, original, m, n)
+        @test reads.count == expected_reads
+    end
 end
 
 function check_windowed(S)
@@ -105,7 +108,7 @@ function check_windowed(S)
     check_padding(actual, original, m, n)
 end
 
-@testset "Metal PLUQ panel recovery and device pivot batches" begin
+@testset "Metal PLUQ panel recovery and pivot submission" begin
     @test Metal.functional()
     Metal.allowscalar(false)
     try

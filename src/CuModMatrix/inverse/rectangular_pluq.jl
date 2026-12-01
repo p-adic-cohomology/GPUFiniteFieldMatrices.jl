@@ -271,6 +271,7 @@ function _pluq_ka_complete!(
     options = PLUQOptions(),
     last = min(m, n),
     scratch = _pluq_ka_complete_scratch(A, slot),
+    fixed_schedule::Bool = true,
 )
     (; progress, minima) = scratch
     max_area = Int(_PLUQ_KA_NO_CANDIDATE) - 1
@@ -288,11 +289,12 @@ function _pluq_ka_complete!(
 
     backend = KernelAbstractions.get_backend(A)
     mode = options.pivot_warp_kernel
-    subgroup_width =
-        _storage_backend(A) === Val(:metal) ? _pluq_pivot_subgroup_width(backend, mode) : 0
+    is_metal = _storage_backend(A) === Val(:metal)
+    subgroup_width = is_metal ? _pluq_pivot_subgroup_width(backend, mode) : 0
+    batch_size = is_metal && fixed_schedule ? last - k + 1 : _PLUQ_KA_PIVOT_BATCH_SIZE
     fill!(progress, Int32(k - 1))
-    for batch_start = k:_PLUQ_KA_PIVOT_BATCH_SIZE:last
-        batch_end = min(batch_start + _PLUQ_KA_PIVOT_BATCH_SIZE - 1, last)
+    for batch_start = k:batch_size:last
+        batch_end = min(batch_start + batch_size - 1, last)
         for pivot = batch_start:batch_end
             rows = m - pivot + 1
             area = rows * (n - pivot + 1)
