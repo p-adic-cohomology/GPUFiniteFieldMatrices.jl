@@ -66,18 +66,35 @@ function check_complete(input, N, S, mode, expected_rank)
     # Batched submission reads the batch containing the failed search.
     steps = min(expected_rank + 1, min(m, n))
     options = FFM.PLUQOptions(pivot_warp_kernel = mode)
+    schedules = (
+        ((;), cld(steps, 64)),
+        ((; expected_rank), 1),
+        ((; expected_rank = 0), 1 + cld(steps - 1, 64)),
+        ((; expected_rank = typemax(Int)), 1),
+    )
+    for (schedule, expected_reads) in schedules
+        A = upload(original, S)
+        p, q = FFM._pluq_ka_device_permutations(A, m, n)
+        slot = similar(p, Int32, 1)
+        reads = ProgressReads(Vector{Int32}(undef, 1), 0)
+        rank =
+            FFM._pluq_ka_complete!(A, N, p, q, slot, reads, 1, m, n; options, schedule...)
+        @test rank == reference_rank == expected_rank
+        @test Array(p) == expected_p
+        @test Array(q) == expected_q
+        actual = Array(A)
+        @test actual[1:m, 1:n] == packed
+        check_padding(actual, original, m, n)
+        @test reads.count == expected_reads
+    end
+
     A = upload(original, S)
-    p, q = FFM._pluq_ka_device_permutations(A, m, n)
-    slot = similar(p, Int32, 1)
-    reads = ProgressReads(Vector{Int32}(undef, 1), 0)
-    rank = FFM._pluq_ka_complete!(A, N, p, q, slot, reads, 1, m, n; options)
-    @test rank == reference_rank == expected_rank
-    @test Array(p) == expected_p
-    @test Array(q) == expected_q
+    p, q, rank =
+        FFM.pluq_rectangular_rank_reference_gpu!(A, N, m, n; options, expected_rank)
+    @test (p, q, rank) == (expected_p, expected_q, reference_rank)
     actual = Array(A)
     @test actual[1:m, 1:n] == packed
     check_padding(actual, original, m, n)
-    @test reads.count == cld(steps, 64)
 end
 
 function check_windowed(S)

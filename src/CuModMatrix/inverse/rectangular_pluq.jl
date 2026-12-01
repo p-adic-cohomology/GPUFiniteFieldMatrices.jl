@@ -272,6 +272,7 @@ function _pluq_ka_complete!(
     options = PLUQOptions(),
     last = min(m, n),
     scratch = _pluq_ka_complete_scratch(A, slot),
+    expected_rank::Union{Nothing,Int} = nothing,
 )
     (; progress, minima) = scratch
     max_area = Int(_PLUQ_KA_NO_CANDIDATE) - 1
@@ -292,9 +293,15 @@ function _pluq_ka_complete!(
     is_metal = _storage_backend(A) === Val(:metal)
     subgroup_width = is_metal ? _pluq_pivot_subgroup_width(backend, mode) : 0
     batch_size = is_metal ? _PLUQ_KA_METAL_PIVOT_BATCH_SIZE : _PLUQ_KA_PIVOT_BATCH_SIZE
+    hint = is_metal ? expected_rank : nothing
     fill!(progress, Int32(k - 1))
-    for batch_start = k:batch_size:last
-        batch_end = min(batch_start + batch_size - 1, last)
+    batch_start = k
+    while batch_start <= last
+        batch_end = if batch_start == k && hint !== nothing
+            clamp(hint, k - 1, last - 1) + 1
+        else
+            batch_start + min(batch_size, last - batch_start + 1) - 1
+        end
         for pivot = batch_start:batch_end
             rows = m - pivot + 1
             area = rows * (n - pivot + 1)
@@ -320,16 +327,27 @@ function _pluq_ka_complete!(
         copyto!(host, progress)
         rank = Int(host[1])
         rank < batch_end && return rank
+        batch_start = batch_end + 1
     end
     return last
 end
 
+"""
+    pluq_rectangular_rank_reference_gpu!(A, N, m, n; options=PLUQOptions(), expected_rank=nothing)
+
+Factor the logical rectangle by complete pivoting and return its permutations and rank.
+On Metal, read progress after batches of up to 64 pivots. An `expected_rank`
+instead schedules the first read one pivot beyond the hint, bounded by the
+remaining pivot range. Later batches use the usual limit. The pivot search
+determines the returned rank even when the hint is inaccurate.
+"""
 function pluq_rectangular_rank_reference_gpu!(
     A::AbstractMatrix,
     N::Int,
     m::Int,
     n::Int;
     options::PLUQOptions = PLUQOptions(),
+    expected_rank::Union{Nothing,Int} = nothing,
 )
     _pluq_ka_check_matrix(A, N, m, n)
     min(m, n) == 0 && return pluq_init_perm(m), pluq_init_perm(n), 0
@@ -338,7 +356,19 @@ function pluq_rectangular_rank_reference_gpu!(
     _launch_mod_arrays!(logical, logical, N, _PLUQ_KA_GROUP_SIZE)
     p, q = _pluq_ka_device_permutations(A, m, n)
     slot = similar(_elementwise_native_root(A), Int32, 1)
-    rank = _pluq_ka_complete!(A, N, p, q, slot, Vector{Int32}(undef, 1), 1, m, n; options)
+    rank = _pluq_ka_complete!(
+        A,
+        N,
+        p,
+        q,
+        slot,
+        Vector{Int32}(undef, 1),
+        1,
+        m,
+        n;
+        options,
+        expected_rank,
+    )
     return Int.(Array(p)), Int.(Array(q)), rank
 end
 
