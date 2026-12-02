@@ -4,35 +4,12 @@ function _pluq_ka_finish_panel!(A, N, opts, start, last, kend, m, n, dinv)
     depth = last - start + 1
     use_subgroup =
         last == kend &&
-        eltype(A) === Float32 &&
-        _storage_backend(A) === Val(:metal) &&
         (
             opts.trsm_mode === :warp ||
             (opts.trsm_mode === :auto && depth <= opts.trsm_warp_threshold)
         ) &&
-        _ki_trsm_supports_subgroups(KernelInterface.get_backend(A))
-    if use_subgroup
-        _ki_trsm_panel!(
-            A,
-            N,
-            start,
-            last,
-            n;
-            side = :left,
-            uplo = :lower,
-            unit_diagonal = true,
-        )
-        _ki_trsm_panel!(
-            A,
-            N,
-            start,
-            last,
-            m;
-            side = :right,
-            uplo = :upper,
-            unit_diagonal = false,
-        )
-    else
+        _pluq_subgroup_trsm!(A, N, start, last, m, n, dinv)
+    if !use_subgroup
         # Partial panels already solved the right-hand sides within kend.
         _pluq_ka_trsm_left!(A, N, start, last, kend + 1, n)
         _pluq_ka_trsm_right!(A, N, start, last, kend + 1, m, dinv)
@@ -62,13 +39,12 @@ function _pluq_ka_blocked!(A, N, m, n, opts, rectangular::Val)
     p, q = _pluq_ka_device_permutations(A, m, n)
     dinv = similar(native, eltype(A), stop)
     slot = similar(native, Int32, 1)
-    host = Vector{Int32}(undef, 1)
+    host = _pluq_host_rank_buffer(native)
     max_panel = isqrt(Int(_PLUQ_KA_NO_CANDIDATE) - 1)
     scratch = nothing
     leading_scratch = nothing
     leading_capacity =
-        opts.pivot_policy === :leading_columns && _storage_backend(A) === Val(:metal) ?
-        min(opts.blocksize, stop, max_panel) : 0
+        opts.pivot_policy === :leading_columns ? min(opts.blocksize, stop, max_panel) : 0
     start, rank = 1, 0
     while start <= stop
         remaining = stop - start + 1

@@ -248,8 +248,12 @@ end
         :_new_modular_wrapper,
         :_padded_extent,
         :_padded_size,
-        :_pluq_extract_L,
-        :_pluq_extract_U,
+        :_pluq_copy,
+        :_pluq_host_rank_buffer,
+        :_pluq_ka_search_active,
+        :_pluq_ka_subgroup_pivot!,
+        :_pluq_subgroup_trsm!,
+        :_pluq_vendor_schur!,
         :_stripe_check_alias,
         :_stripe_check_devices,
         :_stripe_check_eltypes,
@@ -276,6 +280,8 @@ end
         :find_max_stripe_ops,
         :inverse_permutation,
         :negate!,
+        :pluq_compose_segment!,
+        :pluq_inverse_perm,
         :scalar_multiply!,
     )
     @test check_all_explicit_imports_are_public(

@@ -18,10 +18,12 @@ function pluq!(A::GPUModMatrix; options::PLUQOptions = PLUQOptions())
     return PLUQ(A, p, q, rank)
 end
 
+_pluq_copy(A::GPUModMatrix) = copy(A)
+
 """Factor a copy of `A`, preserving the input and its backing storage."""
 function pluq(A::GPUModMatrix; options::PLUQOptions = PLUQOptions())
     _inverse_preflight(A, options)
-    return pluq!(copy(A); options)
+    return pluq!(_pluq_copy(A); options)
 end
 
 """Return whether the modular matrix is square and has full rank."""

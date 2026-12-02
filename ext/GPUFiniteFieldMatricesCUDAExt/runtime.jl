@@ -6,6 +6,14 @@ struct _CUDAStreamBatch
     device::CUDA.CuDevice
 end
 
+function _pluq_host_i32_buffer()
+    hostbuf = Vector{Int32}(undef, 1)
+    CUDA.pin(hostbuf)
+    return hostbuf
+end
+
+FFM._pluq_host_rank_buffer(::CuArray) = _pluq_host_i32_buffer()
+
 function _sync_cuda_streams!(streams::Vector{CuStream}; suppress_errors::Bool = false)
     first_error = nothing
     for stream in streams

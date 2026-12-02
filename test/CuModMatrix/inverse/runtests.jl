@@ -69,6 +69,9 @@ function test_inverse_rewrite()
     @testset "Rectangular Rank And Failures" begin
         test_rectangular_rank_and_failures()
     end
+    @testset "Ordinary CUDA PLUQ" begin
+        test_cuda_ordinary_pluq()
+    end
     @testset "Rectangular Additional Sizes" begin
         test_rectangular_additional_sizes()
     end

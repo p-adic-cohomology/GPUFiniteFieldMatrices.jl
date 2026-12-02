@@ -8,7 +8,7 @@ Fields:
 - `basecase`: switch to basecase kernel when segment length is small.
 - `pivot_policy`: `:first_nonzero` for single-pivot recovery or
   `:leading_columns` to try a block of distinct row-leading pivots after a
-  Metal panel stalls.
+  panel stalls.
 - `lazy_q`: enable lazy permutation-vector composition inside basecase.
 - `nftb`: tunable tiny-kernel thread grouping factor (32 * `nftb`, clamped).
 - `pivot_warp_kernel`: warp pivot reduction (`:ballot` or `:shfl`).

@@ -158,7 +158,21 @@ const CUDA_EXT = Base.get_extension(GPUFiniteFieldMatrices, :GPUFiniteFieldMatri
     @test !hasmethod(mod.KaratsubaVector, Tuple{Vector{Int},Vector{Int},Int,Int,Int})
     @test which(Base.copy, Tuple{matrix_type}).module === mod
     @test which(Base.inv, Tuple{matrix_type}).module === CUDA_EXT
-    @test which(mod.pluq, Tuple{matrix_type}).module === CUDA_EXT
+    @testset "Ordinary CUDA PLUQ uses the shared methods" begin
+        for T in (Float16, Float32, Float64)
+            raw = CUDA.CuArray{T,2,CUDA.DeviceMemory}
+            storage = mod.CuStorage{T,2,CUDA.DeviceMemory,raw}
+            concrete = mod.GPUModArray{T,2,storage}
+            keywords = @NamedTuple{options::mod.PLUQOptions}
+            for factor in (mod.pluq, mod.pluq!)
+                @test which(factor, Tuple{mod.CuModMatrix{T}}).module === mod
+                @test which(factor, Tuple{concrete}) ===
+                      which(factor, Tuple{mod.GPUModMatrix{T}})
+                @test which(Core.kwcall, Tuple{keywords,typeof(factor),concrete}).module ===
+                      mod
+            end
+        end
+    end
     @test which(mod.is_invertible, Tuple{matrix_type}).module === CUDA_EXT
     @test which(getproperty, Tuple{mod.PLUQ{Float32},Symbol}).module === mod
     @test which(propertynames, Tuple{mod.PLUQ{Float32}}).module === mod
