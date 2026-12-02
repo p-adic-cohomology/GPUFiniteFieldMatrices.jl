@@ -18,12 +18,22 @@ end
     return (total + 1) % Int32
 end
 
-function _pluq_pivot_ballot_kernel!(slot, A, k, nrows, total, modulus_value, offset)
+function _pluq_pivot_ballot_kernel!(
+    slot,
+    A,
+    k,
+    nrows,
+    total,
+    modulus_value,
+    offset,
+    progress = nothing,
+)
     lane = KernelInterface.get_sub_group_local_id()
     width = KernelInterface.get_sub_group_size()
     first = total + 1
     base = 0
-    while base < total
+    active = _pluq_ka_search_active(progress, k)
+    while active && base < total
         index = base + lane
         candidate =
             index <= total && _pluq_pivot_is_nonzero(A, k, nrows, index, modulus_value)
@@ -41,10 +51,22 @@ function _pluq_pivot_ballot_kernel!(slot, A, k, nrows, total, modulus_value, off
     return
 end
 
-function _pluq_pivot_shuffle_kernel!(slot, A, k, nrows, total, modulus_value, offset)
+function _pluq_pivot_shuffle_kernel!(
+    slot,
+    A,
+    k,
+    nrows,
+    total,
+    modulus_value,
+    offset,
+    progress = nothing,
+)
     lane = KernelInterface.get_sub_group_local_id()
     width = KernelInterface.get_sub_group_size()
-    first = _pluq_pivot_lane_min(A, k, nrows, total, modulus_value, lane, width)
+    first =
+        _pluq_ka_search_active(progress, k) ?
+        _pluq_pivot_lane_min(A, k, nrows, total, modulus_value, lane, width) :
+        (total + 1) % Int32
     if KernelInterface.sub_group_any(first <= total)
         # Reduce to lane 1. A shuffle from an absent lane in a partial
         # subgroup has an unspecified result, so discard it.
@@ -65,12 +87,23 @@ end
 
 const _PLUQ_PIVOT_FALLBACK_THREADS = 64
 
-function _pluq_pivot_workgroup_kernel!(slot, A, k, nrows, total, modulus_value, offset)
+function _pluq_pivot_workgroup_kernel!(
+    slot,
+    A,
+    k,
+    nrows,
+    total,
+    modulus_value,
+    offset,
+    progress = nothing,
+)
     lane = KernelInterface.get_local_id().x
     width = KernelInterface.get_local_size().x
     candidates = KernelInterface.localmemory(Int32, Val((_PLUQ_PIVOT_FALLBACK_THREADS,)))
     @inbounds candidates[lane] =
-        _pluq_pivot_lane_min(A, k, nrows, total, modulus_value, lane, width)
+        _pluq_ka_search_active(progress, k) ?
+        _pluq_pivot_lane_min(A, k, nrows, total, modulus_value, lane, width) :
+        (total + 1) % Int32
     KernelInterface.barrier()
     if lane == 1
         first = @inbounds candidates[1]
@@ -98,7 +131,7 @@ function _pluq_launch_full_subgroup!(kernel, width, arguments)
 end
 
 """
-    _pluq_subgroup_pivot!(slot, A, k, lastrow, lastcol, modulus, mode; row_index=false)
+    _pluq_subgroup_pivot!(slot, A, k, lastrow, lastcol, modulus, mode; row_index=false, progress=nothing)
 
 Queue a first-nonzero search over `A[k:lastrow, k:lastcol]` on the active device.
 Write the one-based column-major position relative to that panel into `slot[1]`,
@@ -109,6 +142,9 @@ For an augmented single-column search, pass `lastcol = k` and
 bounds exclude padding and augmented columns. The input must contain exact
 integer values representable as `Int64`. The caller can reuse the returned
 slot after consuming its result in queue order.
+
+When complete-pivot elimination supplies a device progress slot, search only
+if it records rank `k - 1`. Otherwise write the same no-pivot sentinel.
 """
 function _pluq_subgroup_pivot!(
     slot::AbstractVector{Int32},
@@ -119,6 +155,7 @@ function _pluq_subgroup_pivot!(
     modulus_value::Integer,
     mode::Symbol;
     row_index::Bool = false,
+    progress = nothing,
 )
     Base.require_one_based_indexing(slot, A)
     isempty(slot) &&
@@ -159,7 +196,7 @@ function _pluq_subgroup_pivot!(
         KernelInterface.max_work_group_dims(backend)[1],
     )
     modulus_i = Int64(modulus_value)
-    arguments = (slot, A, start, nrows, total, modulus_i, offset)
+    arguments = (slot, A, start, nrows, total, modulus_i, offset, progress)
 
     # Use a whole subgroup even for an empty or ragged panel. The device
     # predicates and sentinels give padded lanes values for every collective.
@@ -174,6 +211,7 @@ function _pluq_subgroup_pivot!(
                     total,
                     modulus_i,
                     offset,
+                    progress,
                 )
             _pluq_launch_full_subgroup!(ballot, width, arguments) && return slot
         else
@@ -186,6 +224,7 @@ function _pluq_subgroup_pivot!(
                     total,
                     modulus_i,
                     offset,
+                    progress,
                 )
             _pluq_launch_full_subgroup!(shuffle, width, arguments) && return slot
         end
@@ -199,6 +238,7 @@ function _pluq_subgroup_pivot!(
         total,
         modulus_i,
         offset,
+        progress,
     )
     threads = min(
         _PLUQ_PIVOT_FALLBACK_THREADS,

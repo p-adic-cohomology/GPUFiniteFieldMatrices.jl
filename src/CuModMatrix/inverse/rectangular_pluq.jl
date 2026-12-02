@@ -1,5 +1,8 @@
 import Atomix
 
+@inline _pluq_ka_search_active(::Nothing, k) = true
+@inline _pluq_ka_search_active(progress, k) = @inbounds progress[1] == k - 1
+
 # Reduce one 1-based column-major index per workgroup. Only group leaders
 # update the common slot, and only when independent groups are launched.
 @kernel unsafe_indices = true inbounds = true function _pluq_ka_pivot_kernel!(
@@ -11,13 +14,17 @@ import Atomix
     area,
     stride,
     N,
+    progress,
     ::Val{Mode},
 ) where {Mode}
     lane = @index(Local, Linear)
     group = @index(Group, Linear)
     candidates = @localmem Int32 (_PLUQ_KA_GROUP_SIZE,)
     first = (group - 1) * _PLUQ_KA_GROUP_SIZE + lane
-    candidates[lane] = _pluq_ka_candidate(A, k, first_col, rows, area, first, stride, N)
+    candidates[lane] =
+        _pluq_ka_search_active(progress, k) ?
+        _pluq_ka_candidate(A, k, first_col, rows, area, first, stride, N) :
+        _PLUQ_KA_NO_CANDIDATE
     @synchronize()
     for width in (64, 32, 16, 8, 4, 2, 1)
         if lane <= width
@@ -36,6 +43,7 @@ import Atomix
 end
 
 const _PLUQ_KA_PIVOT_GROUPS = 128
+const _PLUQ_KA_PIVOT_BATCH_SIZE = 8
 
 @kernel inbounds = true function _pluq_ka_merge_minima_kernel!(slot, minima, groups)
     candidate = minima[1]
@@ -45,7 +53,17 @@ const _PLUQ_KA_PIVOT_GROUPS = 128
     slot[1] = candidate
 end
 
-function _pluq_ka_launch_pivot!(slot, A, k, first_col, rows, area, N, minima = nothing)
+function _pluq_ka_launch_pivot!(
+    slot,
+    A,
+    k,
+    first_col,
+    rows,
+    area,
+    N,
+    minima = nothing;
+    progress = nothing,
+)
     backend = KernelAbstractions.get_backend(A)
     groups = clamp(cld(area, _PLUQ_KA_GROUP_SIZE), 1, _PLUQ_KA_PIVOT_GROUPS)
     atomic = groups > 1 && KernelInterface.supports_atomics(backend)
@@ -67,6 +85,7 @@ function _pluq_ka_launch_pivot!(slot, A, k, first_col, rows, area, N, minima = n
         area,
         lanes,
         Int64(N),
+        progress,
         atomic ? Val(:atomic) : Val(:local);
         ndrange = lanes,
     )
@@ -117,43 +136,99 @@ end
 @kernel inbounds = true function _pluq_ka_swap_kernel!(
     A,
     perm,
+    slot,
+    progress,
     k,
-    pivot,
+    first_col,
+    rows,
+    area,
     ::Val{Rows},
 ) where {Rows}
     i = @index(Global, Linear)
-    if Rows
-        A[k, i], A[pivot, i] = A[pivot, i], A[k, i]
-    else
-        A[i, k], A[i, pivot] = A[i, pivot], A[i, k]
-    end
-    if i == 1
-        perm[k], perm[pivot] = perm[pivot], perm[k]
+    position = slot[1]
+    if 1 <= position <= area
+        offset = position - Int32(1)
+        pivot = Rows ? k + rem(offset, rows) : first_col + div(offset, rows)
+        if pivot != k
+            if Rows
+                A[k, i], A[pivot, i] = A[pivot, i], A[k, i]
+            else
+                A[i, k], A[i, pivot] = A[i, pivot], A[i, k]
+            end
+            if i == 1
+                perm[k], perm[pivot] = perm[pivot], perm[k]
+            end
+        end
+        if Rows && i == 1
+            progress[1] = Int32(k)
+        end
     end
 end
 
-@kernel unsafe_indices = true inbounds = true function _pluq_ka_scale_kernel!(A, k, m, N)
+@kernel unsafe_indices = true inbounds = true function _pluq_ka_scale_kernel!(
+    A,
+    slot,
+    k,
+    m,
+    N,
+    area,
+)
     lane = @index(Local, Linear)
     group = @index(Group, Linear)
     invdiag = @localmem Int64 (1,)
-    if lane == 1
+    valid = 1 <= slot[1] <= area
+    if lane == 1 && valid
         invdiag[1] = _pluq_ka_inverse(A[k, k], N)
     end
     @synchronize()
     row = k + (group - 1) * _PLUQ_KA_GROUP_SIZE + lane
-    if row <= m
+    if valid && row <= m
         A[row, k] = eltype(A)(rem(_pluq_ka_residue(A[row, k], N) * invdiag[1], N))
     end
 end
 
-@kernel inbounds = true function _pluq_ka_rank1_kernel!(A, k, N)
-    row, col = @index(Global, NTuple)
-    i, j = k + row, k + col
-    A[i, j] = eltype(A)(_pluq_ka_submul(A[i, j], A[i, k], A[k, j], N))
+function _pluq_ka_apply_pivot!(A, N, p, q, slot, progress, k, first_col, m, n, area)
+    backend = KernelAbstractions.get_backend(A)
+    group = _PLUQ_KA_GROUP_SIZE
+    rows = Int32(m - k + 1)
+    swap = _pluq_ka_swap_kernel!(backend, group)
+    swap(A, p, slot, progress, k, first_col, rows, area, Val(true); ndrange = n)
+    swap(A, q, slot, progress, k, first_col, rows, area, Val(false); ndrange = m)
+    if k < m
+        _pluq_ka_scale_kernel!(backend, group)(
+            A,
+            slot,
+            k,
+            m,
+            Int64(N),
+            area;
+            ndrange = cld(m - k, group) * group,
+        )
+        if k < n
+            _pluq_ka_launch_rank1!(A, k, m, n, N; pivot_slot = slot, pivot_limit = area)
+        end
+    end
+    return nothing
 end
 
 # For a very large trailing rectangle, scan consecutive column windows so the
-# atomic position still fits Int32. Windows and positions are in pivot order.
+# position still fits Int32. Reading the position selects the first nonempty
+# window; the device consumes that window's position exactly like a full search.
+function _pluq_ka_windowed_pivot!(A, slot, minima, host, k, m, n, N, max_cols)
+    rows = m - k + 1
+    for first_col = k:max_cols:n
+        cols = min(max_cols, n - first_col + 1)
+        area = rows * cols
+        _pluq_ka_launch_pivot!(slot, A, k, first_col, rows, area, N, minima)
+        copyto!(host, slot)
+        if 1 <= host[1] <= area
+            return first_col, area
+        end
+    end
+    return 0, 0
+end
+
+# The augmented inverse consumes a host coordinate for each pivot.
 function _pluq_ka_complete_pivot(A, slot, minima, host, k, m, n, N, mode, subgroup_width)
     rows = m - k + 1
     max_cols = (Int(_PLUQ_KA_NO_CANDIDATE) - 1) ÷ rows
@@ -175,38 +250,76 @@ function _pluq_ka_complete_pivot(A, slot, minima, host, k, m, n, N, mode, subgro
     return 0, 0
 end
 
-function _pluq_ka_complete!(A, N, p, q, slot, host, start, m, n; options = PLUQOptions())
+function _pluq_ka_complete_scratch(A, slot)
     backend = KernelAbstractions.get_backend(A)
-    group = _PLUQ_KA_GROUP_SIZE
-    swap = _pluq_ka_swap_kernel!(backend, group)
-    scale = _pluq_ka_scale_kernel!(backend, group)
-    eliminate = _pluq_ka_rank1_kernel!(backend, (16, 8))
     minima =
         KernelInterface.supports_atomics(backend) ? nothing :
         similar(slot, Int32, _PLUQ_KA_PIVOT_GROUPS)
+    return (progress = similar(slot), minima = minima)
+end
+
+function _pluq_ka_complete!(
+    A,
+    N,
+    p,
+    q,
+    slot,
+    host,
+    start,
+    m,
+    n;
+    options = PLUQOptions(),
+    last = min(m, n),
+    scratch = _pluq_ka_complete_scratch(A, slot),
+)
+    (; progress, minima) = scratch
+    max_area = Int(_PLUQ_KA_NO_CANDIDATE) - 1
+    k = start
+    while k <= last
+        max_cols = max_area ÷ (m - k + 1)
+        n - k + 1 <= max_cols && break
+        first_col, area =
+            _pluq_ka_windowed_pivot!(A, slot, minima, host, k, m, n, N, max_cols)
+        area == 0 && return k - 1
+        _pluq_ka_apply_pivot!(A, N, p, q, slot, progress, k, first_col, m, n, area)
+        k += 1
+    end
+    k > last && return k - 1
+
+    backend = KernelAbstractions.get_backend(A)
     mode = options.pivot_warp_kernel
     subgroup_width =
         _storage_backend(A) === Val(:metal) ? _pluq_pivot_subgroup_width(backend, mode) : 0
-    rank = start - 1
-    for k = start:min(m, n)
-        prow, pcol =
-            _pluq_ka_complete_pivot(A, slot, minima, host, k, m, n, N, mode, subgroup_width)
-        prow == 0 && break
-        if prow != k
-            swap(A, p, k, prow, Val(true); ndrange = n)
-        end
-        if pcol != k
-            swap(A, q, k, pcol, Val(false); ndrange = m)
-        end
-        if k < m
-            scale(A, k, m, Int64(N); ndrange = cld(m - k, group) * group)
-            if k < n
-                eliminate(A, k, Int64(N); ndrange = (m - k, n - k))
+    fill!(progress, Int32(k - 1))
+    for batch_start = k:_PLUQ_KA_PIVOT_BATCH_SIZE:last
+        batch_end = min(batch_start + _PLUQ_KA_PIVOT_BATCH_SIZE - 1, last)
+        for pivot = batch_start:batch_end
+            rows = m - pivot + 1
+            area = rows * (n - pivot + 1)
+            if rows <= subgroup_width
+                _pluq_subgroup_pivot!(slot, A, pivot, m, n, N, mode; progress)
+            else
+                _pluq_ka_launch_pivot!(
+                    slot,
+                    A,
+                    pivot,
+                    pivot,
+                    rows,
+                    area,
+                    N,
+                    minima;
+                    progress,
+                )
             end
+            _pluq_ka_apply_pivot!(A, N, p, q, slot, progress, pivot, pivot, m, n, area)
         end
-        rank = k
+        # Only a valid pivot advances progress. Once one is missing, the
+        # remaining searches in this batch produce an invalid position.
+        copyto!(host, progress)
+        rank = Int(host[1])
+        rank < batch_end && return rank
     end
-    return rank
+    return last
 end
 
 function pluq_rectangular_rank_reference_gpu!(

@@ -125,6 +125,8 @@ if GFM_TEST_METAL_FUNCTIONAL
     include("metal_ordinary_inverse_test.jl")
     include("CuModMatrix/inverse/test_ordinary_ka.jl")
     MetalOrdinaryPLUQTests.run_tests()
+    include("CuModMatrix/inverse/test_metal_pluq_pivot_recovery.jl")
+    include("CuModMatrix/inverse/metal_rank1_update_test.jl")
     include("CuModMatrix/inverse/metal_subgroup_pivot_test.jl")
 end
 

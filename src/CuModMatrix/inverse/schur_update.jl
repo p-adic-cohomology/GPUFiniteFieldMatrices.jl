@@ -24,11 +24,17 @@ function pluq_schur_update_rect_gpu!(
     _storage_backend(A) === nothing &&
         throw(ArgumentError("Schur updates require native GPU storage"))
     q = _validate_elementwise_modulus(T, A, N)
-    (k0 > kend || kend == m || kend == n) && return A
+    k0 > kend && return A
 
     panel = k0:kend
     rows = (kend+1):m
     cols = (kend+1):n
+    return _pluq_schur_update_block!(A, q, panel, rows, cols, options)
+end
+
+function _pluq_schur_update_block!(A, q, panel, rows, cols, options)
+    (isempty(rows) || isempty(cols)) && return A
+
     L = view(A, rows, panel)
     U = view(A, panel, cols)
     trailing = view(A, rows, cols)
