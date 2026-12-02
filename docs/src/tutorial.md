@@ -102,21 +102,25 @@ F.rank
 1
 ```
 
-## Give PLUQ a rank hint on Metal
+## Give PLUQ a rank hint
 
-With the Metal setup, pass a `Metal.MtlArray` to the complete-pivoting
-routine. It stores the factors together in the array and returns the row
-permutation, column permutation, and rank. The `expected_rank` hint sets when
-the routine first checks GPU progress. With a hint of 2, the computed rank
-is 1.
+On Metal or CUDA, pass the underlying GPU array to the complete-pivoting
+routine. It overwrites that array with the factors and returns the row
+permutation, column permutation, and rank. The routine uses your estimate
+to decide when to check its progress. Here the estimate is 2 and the exact
+rank is 1.
 
-```jldoctest metal; setup = :(import Metal), output = false
+```jldoctest; output = false
 p = 7
-entries = Float32[0 1 2; 0 2 4]
-packed = Metal.MtlArray(entries)
-m, n = size(packed)
-_, _, computed_rank =
-    GPUFiniteFieldMatrices.pluq_rectangular_rank_reference_gpu!(packed, p, m, n; expected_rank = 2)
+entries = [0 1 2; 0 2 4]
+A = GPUModMatrix{Float32}(entries; modulus = p)
+m, n = size(A)
+gpu_entries = parent(A)
+expected_rank = 2
+result = GPUFiniteFieldMatrices.pluq_rectangular_rank_reference_gpu!(
+    gpu_entries, p, m, n; expected_rank,
+)
+_, _, computed_rank = result
 computed_rank
 
 # output

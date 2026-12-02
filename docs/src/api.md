@@ -167,14 +167,15 @@ pluq
 pluq!
 ```
 
-### Metal complete pivoting with a rank hint
+### Complete pivoting with a rank hint
 
-Pass a native `Metal.MtlArray{Float32,2}`, a prime modulus of type `Int`,
-and the logical row and column counts to the qualified routine below. It
-overwrites that rectangle with packed factors and returns two host
-permutations and the computed rank. Set `expected_rank` to an `Int` estimate
-to schedule the first progress read. The regular `pluq` and `pluq!` APIs
-take `options`.
+On Metal or CUDA, pass a native GPU matrix, a prime modulus of type `Int`,
+and the logical row and column counts to the qualified routine below. For a
+`GPUModMatrix` named `A`, take the GPU array from `parent(A)` and the logical
+dimensions from `size(A)`. The routine overwrites that rectangle with packed
+factors and returns two host permutations and the computed rank. Set
+`expected_rank` to an `Int` estimate to schedule the first progress read.
+The regular `pluq` and `pluq!` APIs take `options`.
 
 ```@docs
 pluq_rectangular_rank_reference_gpu!

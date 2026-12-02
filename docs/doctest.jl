@@ -22,13 +22,7 @@ else
 end
 set_default_backend!(backend)
 
-tutorial = read(joinpath(@__DIR__, "src", "tutorial.md"), String)
-if backend === :cuda
-    # The `metal` label marks the doctest that needs a Metal device.
-    tutorial = replace(tutorial, r"^```jldoctest metal\b[^\n]*\n.*?^```[ \t]*\r?$"ms => "")
-end
-
 mktempdir() do source
-    write(joinpath(source, "tutorial.md"), tutorial)
+    cp(joinpath(@__DIR__, "src", "tutorial.md"), joinpath(source, "tutorial.md"))
     doctest(source, Module[]; testset = "Tutorial doctests ($backend)")
 end

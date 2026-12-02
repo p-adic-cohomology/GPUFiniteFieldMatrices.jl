@@ -20,6 +20,5 @@ julia --startup-file=no docs/doctest.jl metal
 julia --startup-file=no docs/doctest.jl cuda
 ```
 
-Metal runs all five examples, including the rank hint. CUDA runs the four
-examples that apply to either backend. The command fails if the selected
-backend is unavailable.
+Both backends run all five examples, including the rank hint. The command
+fails if the selected backend is unavailable.
