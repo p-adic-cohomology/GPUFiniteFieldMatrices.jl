@@ -65,6 +65,10 @@ function _pluq_ka_blocked!(A, N, m, n, opts, rectangular::Val)
     host = Vector{Int32}(undef, 1)
     max_panel = isqrt(Int(_PLUQ_KA_NO_CANDIDATE) - 1)
     scratch = nothing
+    leading_scratch = nothing
+    leading_capacity =
+        opts.pivot_policy === :leading_columns && _storage_backend(A) === Val(:metal) ?
+        min(opts.blocksize, stop, max_panel) : 0
     start, rank = 1, 0
     while start <= stop
         remaining = stop - start + 1
@@ -78,10 +82,32 @@ function _pluq_ka_blocked!(A, N, m, n, opts, rectangular::Val)
             _pluq_ka_finish_panel!(A, N, opts, start, rank, kend, m, n, dinv)
         end
         if rank < kend
+            pivot = rank + 1
+            if min(leading_capacity, stop - rank) >= _PLUQ_KA_MIN_LEADING_PIVOTS
+                if leading_scratch === nothing
+                    leading_scratch =
+                        _pluq_ka_leading_scratch(native, m, n, leading_capacity)
+                end
+                recovered = _pluq_ka_recover_leading!(
+                    A,
+                    N,
+                    p,
+                    q,
+                    opts,
+                    pivot,
+                    m,
+                    n,
+                    leading_scratch,
+                )
+                if recovered > 0
+                    rank += recovered
+                    start = rank + 1
+                    continue
+                end
+            end
             # A single complete pivot repairs the panel boundary. The rank-one
             # update leaves the rest ready for a fresh blocked panel.
             scratch === nothing && (scratch = _pluq_ka_complete_scratch(A, slot))
-            pivot = rank + 1
             rank = _pluq_ka_complete!(
                 A,
                 N,
