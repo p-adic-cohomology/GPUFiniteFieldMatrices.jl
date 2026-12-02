@@ -7,6 +7,9 @@ on CUDA and Metal. It includes elementwise arithmetic, matrix and matrix-vector
 products, finite-field factorizations and inverses, and two-component Karatsuba
 arrays. This package is work-in-progress research software.
 
+See the [tutorial and API reference](docs/src/index.md) and the
+[instructions for building and testing the manual](docs/README.md).
+
 ## Getting started
 
 Use Julia 1.12 and load the vendor package for your GPU in the same Julia
@@ -69,12 +72,14 @@ active device is restored afterward. Wrapping native storage keeps its
 element type, device, storage mode, and values. The wrapper takes the backend
 from the native input and rejects conflicting explicit selectors. Pass
 `new_size = (rows, cols)` or `(length,)` to expose a smaller leading region.
-`parent(A)` returns the original native array or view when wrapping it.
+`Base.parent(A)` returns the original native array or view when wrapping it.
+It follows Julia's array-wrapper convention. In Oscar, `parent` denotes the
+ambient algebraic object, such as a ring or matrix space.
 
 New host-to-GPU constructors and typed `zeros` and `rand` factories pad each
 dimension to a multiple of 32 and initialize the added entries to zero. Host
 constructors reduce values modulo `modulus` by default. Use `size(A)` and
-`Array(A)` for logical shape and values, and `parent(A)` to access physical
+`Array(A)` for logical shape and values, and `Base.parent(A)` to access physical
 storage. Equality compares logical shape, modulus, and entries. The standard
 `similar(A)` and `copy(A)` preserve backend, device, and storage mode.
 `copy(A)` creates independent storage. `copyto!` and `copy!` copy logical
@@ -157,7 +162,11 @@ F = pluq(A; options = field_options)
 
 `pluq(A)` preserves its input. `pluq!(A)` overwrites it with packed factors.
 `F.L` and `F.U` materialize factors, `F.p` and `F.q` give the row and column
-permutations, and `F.rank` gives the rank. `inv(A)` uses PLUQ by default and
+permutations, and `F.rank` gives the rank. Pass `expected_rank` to either
+factorization call to use complete pivoting with a rank estimate. The
+pivot search determines the exact rank.
+
+`inv(A)` uses PLUQ by default and
 requires a safe floating product budget. When that budget is insufficient,
 `inv(A; options = PLUQOptions(inverse_strategy = :augmented))` selects
 augmented elimination on the GPU. `right_inverse(A)` requires full row rank

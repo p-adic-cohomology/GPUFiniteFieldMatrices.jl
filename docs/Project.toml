@@ -1,0 +1,10 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+GPUFiniteFieldMatrices = "465031f1-b347-4f72-85f6-baf667cdf853"
+
+[sources]
+GPUFiniteFieldMatrices = {path = ".."}
+
+[compat]
+Documenter = "1"
+julia = "1.12"

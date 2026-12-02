@@ -122,6 +122,30 @@ function check_complete(input, N, S, mode, expected_rank)
     check_padding(actual, original, m, n)
 end
 
+function check_public_rank_hint(S)
+    N = 101
+    input = recovery_matrix(N)
+    original = padded(input)
+    m, n = size(input)
+    A = FFM.MtlModMatrix{Float32}(
+        upload(original, S);
+        modulus = N,
+        new_size = (m, n),
+        mod = false,
+    )
+    packed, p, q, rank = reference(input, N)
+
+    F = FFM.pluq(A; options = PANEL_OPTIONS, expected_rank = 1)
+    @test F.LU !== A
+    @test Array(parent(A)) == original
+    @test (F.p, F.q, F.rank, Array(F.LU)) == (p, q, rank, packed)
+
+    G = FFM.pluq!(A; options = PANEL_OPTIONS, expected_rank = n + 1)
+    @test G.LU === A
+    @test (G.p, G.q, G.rank, Array(A)) == (p, q, rank, packed)
+    check_padding(Array(parent(A)), original, m, n)
+end
+
 function check_windowed(S)
     m, n, N = 7, 11, 101
     input = zeros(Int, m, n)
@@ -183,6 +207,7 @@ end
                 check_blocked(wide, N, S, 3)
                 check_blocked(Matrix(transpose(wide)), N, S, 3)
                 check_leading_recovery(S)
+                check_public_rank_hint(S)
 
                 for mode in (:ballot, :shfl)
                     check_complete(full, N, S, mode, m)

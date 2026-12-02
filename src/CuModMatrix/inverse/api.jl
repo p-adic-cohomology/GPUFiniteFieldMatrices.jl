@@ -1,15 +1,32 @@
 """
-    pluq!(A; options=PLUQOptions())
+    pluq!(A; options=PLUQOptions(), expected_rank=nothing)
 
 Factor a GPU modular matrix in place. The returned `PLUQ.LU` is `A`, and its
 host permutations satisfy `A_original[F.p, F.q] == F.L * F.U` modulo the stored
 modulus. Enable `check_prime` to validate the finite-field precondition.
+
+An integer `expected_rank` selects complete pivoting and schedules the first
+progress read around the estimate. The pivot search determines the exact rank.
+Omit the hint to use blocked PLUQ.
 """
-function pluq!(A::GPUModMatrix; options::PLUQOptions = PLUQOptions())
+function pluq!(
+    A::GPUModMatrix;
+    options::PLUQOptions = PLUQOptions(),
+    expected_rank::Union{Nothing,Int} = nothing,
+)
     opts = _inverse_options(options, A)
     m, n = size(A)
     p, q, rank = if isempty(A)
         pluq_init_perm(m), pluq_init_perm(n), 0
+    elseif expected_rank !== nothing
+        pluq_rectangular_rank_reference_gpu!(
+            parent(A),
+            modulus(A),
+            m,
+            n;
+            options = opts,
+            expected_rank,
+        )
     elseif m == n
         pluq_blocked_gpu!(parent(A), modulus(A), opts, n)
     else
@@ -20,10 +37,19 @@ end
 
 _pluq_copy(A::GPUModMatrix) = copy(A)
 
-"""Factor a copy of `A`, preserving the input and its backing storage."""
-function pluq(A::GPUModMatrix; options::PLUQOptions = PLUQOptions())
+"""
+    pluq(A; options=PLUQOptions(), expected_rank=nothing)
+
+Factor a copy of `A`, preserving the input and its backing storage.
+See [`pluq!`](@ref) for how `expected_rank` schedules complete pivoting.
+"""
+function pluq(
+    A::GPUModMatrix;
+    options::PLUQOptions = PLUQOptions(),
+    expected_rank::Union{Nothing,Int} = nothing,
+)
     _inverse_preflight(A, options)
-    return pluq!(_pluq_copy(A); options)
+    return pluq!(_pluq_copy(A); options, expected_rank)
 end
 
 """Return whether the modular matrix is square and has full rank."""
