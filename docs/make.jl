@@ -12,3 +12,11 @@ makedocs(
         "API reference" => "api.md",
     ],
 )
+
+if !isempty(get(ENV, "GITHUB_TOKEN", ""))
+    deploydocs(
+        repo = "github.com/p-adic-cohomology/GPUFiniteFieldMatrices.jl.git",
+        devbranch = "main",
+        push_preview = true,
+    )
+end
