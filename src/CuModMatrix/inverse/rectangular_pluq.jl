@@ -43,8 +43,7 @@ import Atomix
 end
 
 const _PLUQ_KA_PIVOT_GROUPS = 128
-const _PLUQ_KA_PIVOT_BATCH_SIZE = 8
-const _PLUQ_KA_METAL_PIVOT_BATCH_SIZE = 64
+const _PLUQ_KA_PIVOT_BATCH_SIZE = 64
 
 @kernel inbounds = true function _pluq_ka_merge_minima_kernel!(slot, minima, groups)
     candidate = minima[1]
@@ -296,14 +295,13 @@ function _pluq_ka_complete!(
     mode = options.pivot_warp_kernel
     is_metal = _storage_backend(A) === Val(:metal)
     subgroup_width = _pluq_pivot_subgroup_width(backend, mode)
-    batch_size = is_metal ? _PLUQ_KA_METAL_PIVOT_BATCH_SIZE : _PLUQ_KA_PIVOT_BATCH_SIZE
     fill!(progress, Int32(k - 1))
     batch_start = k
     while batch_start <= last
         batch_end = if batch_start == k && expected_rank !== nothing
             clamp(expected_rank, k - 1, last - 1) + 1
         else
-            batch_start + min(batch_size, last - batch_start + 1) - 1
+            batch_start + min(_PLUQ_KA_PIVOT_BATCH_SIZE, last - batch_start + 1) - 1
         end
         for pivot = batch_start:batch_end
             rows = m - pivot + 1
@@ -339,7 +337,7 @@ end
     pluq_rectangular_rank_reference_gpu!(A, N, m, n; options=PLUQOptions(), expected_rank=nothing)
 
 Factor the logical rectangle by complete pivoting and return its permutations and rank.
-Read progress after batches of up to 64 pivots on Metal and 8 on CUDA.
+Read progress after batches of up to 64 pivots.
 An `expected_rank` schedules the first read one pivot beyond the hint, bounded
 by the remaining pivot range. Later batches use the backend's usual limit.
 The pivot search determines the returned rank even when the hint is inaccurate.
