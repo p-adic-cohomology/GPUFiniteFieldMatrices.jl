@@ -5,7 +5,7 @@ using CUDA: CuArray, CuDeviceVector, CuRef, CuStaticSharedArray, CuStream
 using CUDA.CUDACore:
     @cuda, blockDim, blockIdx, gridDim, sync_threads, synchronize, threadIdx
 using DispatchDoctor: @stable
-using LinearAlgebra: LinearAlgebra, I, mul!, rank
+using LinearAlgebra: LinearAlgebra, I, mul!
 using SparseArrays: SparseArrays
 import GPUFiniteFieldMatrices
 import GPUFiniteFieldMatrices: GPUModArray, CuModArray, CuModMatrix, CuModVector
