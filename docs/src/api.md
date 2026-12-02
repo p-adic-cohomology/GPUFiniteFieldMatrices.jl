@@ -39,9 +39,11 @@ constructors use `Float32` for host input.
 Passing a native GPU array or view wraps its existing storage with the
 supplied modulus. The wrapper takes its backend, device, storage mode, and
 element type from the input. Use `new_size = (rows, cols)` or
-`new_size = (length,)` to expose a smaller leading region. `parent(A)`
-returns the native storage or view. `size(A)` and `Array(A)` report the
-logical shape and entries, and equality also compares the stored modulus.
+`new_size = (length,)` to expose a smaller leading region. `Base.parent(A)`
+returns the native storage or view. This is Julia's array-wrapper convention.
+In Oscar, `parent` denotes an ambient algebraic object, such as a ring or
+matrix space. `size(A)` and `Array(A)` report the logical shape and entries,
+and equality also compares the stored modulus.
 
 For allocation on Metal, pass `storage = Metal.SharedStorage` or
 `Metal.PrivateStorage` to choose a storage mode. Use `device = Metal.device()`
@@ -169,17 +171,10 @@ pluq!
 
 ### Complete pivoting with a rank hint
 
-On Metal or CUDA, pass a native GPU matrix, a prime modulus of type `Int`,
-and the logical row and column counts to the qualified routine below. For a
-`GPUModMatrix` named `A`, take the GPU array from `parent(A)` and the logical
-dimensions from `size(A)`. The routine overwrites that rectangle with packed
-factors and returns two host permutations and the computed rank. Set
-`expected_rank` to an `Int` estimate to schedule the first progress read.
-The regular `pluq` and `pluq!` APIs take `options`.
-
-```@docs
-pluq_rectangular_rank_reference_gpu!
-```
+On Metal or CUDA, pass an `Int` estimate as `expected_rank` to `pluq` or
+`pluq!`. The factorization uses complete pivoting and schedules the first
+progress check around the estimate. The pivot search computes the exact rank
+even with an inaccurate hint. Omit the hint to use blocked PLUQ.
 
 ## Inverses and batches
 

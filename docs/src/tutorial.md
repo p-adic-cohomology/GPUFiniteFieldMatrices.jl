@@ -104,24 +104,17 @@ F.rank
 
 ## Give PLUQ a rank hint
 
-On Metal or CUDA, pass the underlying GPU array to the complete-pivoting
-routine. It overwrites that array with the factors and returns the row
-permutation, column permutation, and rank. The routine uses your estimate
-to decide when to check its progress. Here the estimate is 2 and the exact
+On Metal or CUDA, pass `expected_rank` to `pluq` to use complete pivoting.
+The estimate helps the routine decide when to check its progress. The
+factorization still gives the exact rank. Here the estimate is 2 and the
 rank is 1.
 
 ```jldoctest; output = false
-p = 7
 entries = [0 1 2; 0 2 4]
-A = GPUModMatrix{Float32}(entries; modulus = p)
-m, n = size(A)
-gpu_entries = parent(A)
+A = GPUModMatrix{Float32}(entries; modulus = 7)
 expected_rank = 2
-result = GPUFiniteFieldMatrices.pluq_rectangular_rank_reference_gpu!(
-    gpu_entries, p, m, n; expected_rank,
-)
-_, _, computed_rank = result
-computed_rank
+F = pluq(A; expected_rank)
+F.rank
 
 # output
 
