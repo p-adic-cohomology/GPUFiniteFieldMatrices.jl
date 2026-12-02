@@ -44,6 +44,7 @@ end
 
 const _PLUQ_KA_PIVOT_GROUPS = 128
 const _PLUQ_KA_PIVOT_BATCH_SIZE = 8
+const _PLUQ_KA_METAL_PIVOT_BATCH_SIZE = 64
 
 @kernel inbounds = true function _pluq_ka_merge_minima_kernel!(slot, minima, groups)
     candidate = minima[1]
@@ -288,11 +289,12 @@ function _pluq_ka_complete!(
 
     backend = KernelAbstractions.get_backend(A)
     mode = options.pivot_warp_kernel
-    subgroup_width =
-        _storage_backend(A) === Val(:metal) ? _pluq_pivot_subgroup_width(backend, mode) : 0
+    is_metal = _storage_backend(A) === Val(:metal)
+    subgroup_width = is_metal ? _pluq_pivot_subgroup_width(backend, mode) : 0
+    batch_size = is_metal ? _PLUQ_KA_METAL_PIVOT_BATCH_SIZE : _PLUQ_KA_PIVOT_BATCH_SIZE
     fill!(progress, Int32(k - 1))
-    for batch_start = k:_PLUQ_KA_PIVOT_BATCH_SIZE:last
-        batch_end = min(batch_start + _PLUQ_KA_PIVOT_BATCH_SIZE - 1, last)
+    for batch_start = k:batch_size:last
+        batch_end = min(batch_start + batch_size - 1, last)
         for pivot = batch_start:batch_end
             rows = m - pivot + 1
             area = rows * (n - pivot + 1)
