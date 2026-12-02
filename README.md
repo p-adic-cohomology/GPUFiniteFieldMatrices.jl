@@ -7,8 +7,8 @@ on CUDA and Metal. It includes elementwise arithmetic, matrix and matrix-vector
 products, finite-field factorizations and inverses, and two-component Karatsuba
 arrays. This package is work-in-progress research software.
 
-The tutorial, API reference, and local build instructions are in the
-[documentation](docs/src/index.md).
+See the [tutorial and API reference](docs/src/index.md) and the
+[instructions for building and testing the manual](docs/README.md).
 
 ## Getting started
 

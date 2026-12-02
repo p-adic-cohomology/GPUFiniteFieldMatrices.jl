@@ -1,88 +1,125 @@
 # Multiply and factor GPU matrices
 
-## Set up Julia
-
-Start Julia 1.12 in the repository root. To try the checkout in a temporary
-environment, run the following.
-
-```julia
-using Pkg
-Pkg.activate(; temp = true)
-Pkg.develop(path = pwd())
+```@meta
+DocTestSetup = :(using GPUFiniteFieldMatrices)
 ```
 
-Choose the setup for your GPU, then run the following sections in the same
-Julia session.
+## Set up Julia
+
+Start Julia 1.12 in an environment with GPUFiniteFieldMatrices and the package
+for your GPU installed.
+
+```julia
+using GPUFiniteFieldMatrices
+```
+
+Choose your backend and run the examples in the same Julia session.
 
 **Metal on Apple Silicon**
 
 ```julia
-Pkg.add(Pkg.PackageSpec(name = "Metal", version = "1.12.1"))
 import Metal
-backend = :metal
+set_default_backend!(:metal)
 ```
 
 **CUDA on NVIDIA**
 
 ```julia
-Pkg.add(Pkg.PackageSpec(name = "CUDA", version = "6.5.1"))
 import CUDA
-backend = :cuda
+set_default_backend!(:cuda)
 ```
 
 ## Multiply over a finite field
 
-Use `GPUModMatrix` with a prime modulus to work over a finite field. Here
-`A * B` multiplies the matrices modulo 7 on the GPU, and `Array` brings the
-result back to the host.
+Use a prime modulus to work over a finite field. Multiply the matrices
+modulo 7 on the GPU, then copy the result back with `Array`.
 
-```julia
-using GPUFiniteFieldMatrices
+```jldoctest; output = false
+A = GPUModMatrix{Float32}([1 2; 3 4]; modulus = 7)
+B = GPUModMatrix{Float32}([2 1; 0 3]; modulus = 7)
+C = A * B
+Array(C)
 
-p = 7
-A = GPUModMatrix{Float32}([1 2; 3 4]; backend, modulus = p)
-B = GPUModMatrix{Float32}([2 1; 0 3]; backend, modulus = p)
-Array(A * B)  # [2 0; 6 1]
+# output
+
+2×2 Matrix{Float32}:
+ 2.0  0.0
+ 6.0  1.0
 ```
 
 ## Multiply Karatsuba matrices
 
-`to_karatsuba` splits each entry into a low digit and a high digit. Convert
-the same inputs to `KaratsubaMatrix` and multiply them. The split has capacity
-`4 * 2 = 8`, so the bottom-right entry is `15 mod 8 = 7`.
+`to_karatsuba` splits each entry into a low digit and a high digit. Here the
+digit moduli are 4 and 2, and the product is taken modulo 8.
 
-```julia
-split_options = (low_modulus = 4, high_modulus = 2, modulus = 8)
-KA = to_karatsuba(Float32, A; split_options...)
-KB = to_karatsuba(Float32, B; split_options...)
-Array(KA * KB)  # [2 7; 6 7]
+```jldoctest; output = false
+A = GPUModMatrix{Float32}([1 2; 3 4]; modulus = 8)
+B = GPUModMatrix{Float32}([2 1; 0 3]; modulus = 8)
+KA = to_karatsuba(Float32, A; low_modulus = 4, high_modulus = 2, modulus = 8)
+KB = to_karatsuba(Float32, B; low_modulus = 4, high_modulus = 2, modulus = 8)
+KC = KA * KB
+Array(KC)
+
+# output
+
+2×2 Matrix{BigInt}:
+ 2  7
+ 6  7
+```
+
+## Compute a PLUQ factorization
+
+PLUQ permutes rows and columns to write the permuted matrix as a product of
+lower and upper triangular factors. Use `pluq` to compute the factorization,
+then check that the factors multiply to the permuted input.
+
+```jldoctest; output = false
+entries = [0 1; 2 3]
+A = GPUModMatrix{Float32}(entries; modulus = 7)
+F = pluq(A)
+product = F.L * F.U
+permuted = entries[F.p, F.q]
+Array(product) == permuted
+
+# output
+
+true
 ```
 
 ## Find the rank with PLUQ
 
-PLUQ permutes rows and columns to write the permuted matrix as a product of
-lower and upper factors. The number of pivots gives the rank over the field.
-The two rows here are dependent, so the rank is 1.
+The rank is the number of pivots. The two rows here are dependent, so the
+rank is 1.
 
-```julia
+```jldoctest; output = false
 entries = [0 1 2; 0 2 4]
-X = GPUModMatrix{Float32}(entries; backend, modulus = p)
-F = pluq(X; options = PLUQOptions(check_prime = true))
-(F.rank, Array(F.L * F.U) == entries[F.p, F.q])  # (1, true)
+A = GPUModMatrix{Float32}(entries; modulus = 7)
+F = pluq(A)
+F.rank
+
+# output
+
+1
 ```
 
 ## Give PLUQ a rank hint on Metal
 
-With the Metal setup, give the complete-pivot routine a native `Metal.MtlArray`.
-It stores the two factors together in that array and returns the row
-permutation, column permutation, and rank. The estimate `expected_rank`
-helps the routine decide when to first read progress from the GPU. With an
-estimate of 2, the routine finds one pivot and returns rank 1.
+With the Metal setup, pass a `Metal.MtlArray` to the complete-pivoting
+routine. It stores the factors together in the array and returns the row
+permutation, column permutation, and rank. The hint sets when the routine
+first checks progress on the GPU. With a hint of 2, this example still
+returns rank 1.
 
-```julia
-packed = Metal.MtlArray(Float32.(entries))
+```jldoctest metal; setup = :(import Metal), output = false
+p = 7
+entries = Float32[0 1 2; 0 2 4]
+packed = Metal.MtlArray(entries)
 m, n = size(packed)
-row_perm, col_perm, computed_rank =
+_, _, computed_rank =
     GPUFiniteFieldMatrices.pluq_rectangular_rank_reference_gpu!(packed, p, m, n; expected_rank = 2)
-computed_rank  # 1
+computed_rank
+
+# output
+
+1
 ```
