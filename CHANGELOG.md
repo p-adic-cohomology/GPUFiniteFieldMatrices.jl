@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+- Added Apple Metal support alongside NVIDIA CUDA. The public `GPUModArray`,
+  `GPUModMatrix`, and `GPUModVector` types support both backends, including
+  modular and Karatsuba matrix multiplication.
+- CUDA and Metal use the same blocked PLUQ algorithm and complete-pivot recovery.
+  Use `pivot_policy=:leading_columns` to try leading-column recovery on
+  structured inputs. Supply `expected_rank` to `pluq` or `pluq!` to guide
+  complete-pivot search. The factorization still computes the exact rank.
+- Added modular determinant computation from a PLUQ factorization.
+- Added a Documenter manual with an API reference and tutorials for matrix
+  multiplication and PLUQ on both GPU backends.
+- The package requires Julia 1.12 or later in the 1.x series. The optional GPU
+  backends require CUDA.jl 6.5 or later in the 6.x series, or Metal.jl 1.12 or
+  later in the 1.x series. CUDA.jl 5 support has been dropped.
+
+## 0.4.0
 
 ### Breaking: consistent exceptions
 
