@@ -31,8 +31,8 @@ set_default_backend!(:cuda)
 
 ## Multiply over a finite field
 
-Use a prime modulus to work over a finite field. Multiply the matrices
-modulo 7 on the GPU, then copy the result back with `Array`.
+Use a prime modulus to work over a finite field. The GPU computes the
+product modulo 7, and `Array` copies the result `[2 0; 6 1]` back to the host.
 
 ```jldoctest; output = false
 A = GPUModMatrix{Float32}([1 2; 3 4]; modulus = 7)
@@ -49,8 +49,8 @@ Array(C)
 
 ## Multiply Karatsuba matrices
 
-`to_karatsuba` splits each entry into a low digit and a high digit. Here the
-digit moduli are 4 and 2, and the product is taken modulo 8.
+`to_karatsuba` splits each entry into a low digit and a high digit. With
+digit moduli 4 and 2, the product is `[2 7; 6 7]` modulo 8.
 
 ```jldoctest; output = false
 A = GPUModMatrix{Float32}([1 2; 3 4]; modulus = 8)
@@ -106,9 +106,9 @@ F.rank
 
 With the Metal setup, pass a `Metal.MtlArray` to the complete-pivoting
 routine. It stores the factors together in the array and returns the row
-permutation, column permutation, and rank. The hint sets when the routine
-first checks progress on the GPU. With a hint of 2, this example still
-returns rank 1.
+permutation, column permutation, and rank. The `expected_rank` hint sets when
+the routine first checks GPU progress. With a hint of 2, the computed rank
+is 1.
 
 ```jldoctest metal; setup = :(import Metal), output = false
 p = 7
