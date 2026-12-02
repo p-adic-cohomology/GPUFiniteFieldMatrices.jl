@@ -177,3 +177,21 @@ function _ki_trsm_panel!(
     )
     return A
 end
+
+function _pluq_subgroup_trsm!(A, N, first, last, m, n, dinv)
+    eltype(A) === Float32 &&
+    _storage_backend(A) === Val(:metal) &&
+    _ki_trsm_supports_subgroups(KernelInterface.get_backend(A)) || return false
+    _ki_trsm_panel!(A, N, first, last, n; side = :left, uplo = :lower, unit_diagonal = true)
+    _ki_trsm_panel!(
+        A,
+        N,
+        first,
+        last,
+        m;
+        side = :right,
+        uplo = :upper,
+        unit_diagonal = false,
+    )
+    return true
+end

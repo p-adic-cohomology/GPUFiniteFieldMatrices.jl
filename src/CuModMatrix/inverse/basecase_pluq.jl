@@ -3,6 +3,8 @@ import KernelAbstractions: @localmem, @synchronize
 const _PLUQ_KA_GROUP_SIZE = 128
 const _PLUQ_KA_NO_CANDIDATE = typemax(Int32)
 
+_pluq_host_rank_buffer(A) = Vector{Int32}(undef, 1)
+
 @inline _pluq_ka_integer(value::AbstractFloat) = unsafe_trunc(Int64, value)
 @inline _pluq_ka_integer(value::Signed) = Int64(value)
 

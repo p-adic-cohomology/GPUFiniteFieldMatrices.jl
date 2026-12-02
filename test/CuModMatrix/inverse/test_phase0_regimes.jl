@@ -103,7 +103,7 @@ function _phase0_kernel_square_checks(A::CuModMatrix)
     q = GPUFiniteFieldMatrices.pluq_init_perm(n)
     Awork = copy(parent(A))
     kend = min(16, n)
-    rank1 = GPUFiniteFieldMatrices.pluq_basecase_gpu!(
+    rank1 = CUDA_EXT.pluq_basecase_gpu!(
         Awork,
         GPUFiniteFieldMatrices.modulus(A),
         p,

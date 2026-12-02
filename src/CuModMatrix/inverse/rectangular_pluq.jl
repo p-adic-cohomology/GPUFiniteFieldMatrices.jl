@@ -43,8 +43,7 @@ import Atomix
 end
 
 const _PLUQ_KA_PIVOT_GROUPS = 128
-const _PLUQ_KA_PIVOT_BATCH_SIZE = 8
-const _PLUQ_KA_METAL_PIVOT_BATCH_SIZE = 64
+const _PLUQ_KA_PIVOT_BATCH_SIZE = 64
 
 @kernel inbounds = true function _pluq_ka_merge_minima_kernel!(slot, minima, groups)
     candidate = minima[1]
@@ -259,6 +258,10 @@ function _pluq_ka_complete_scratch(A, slot)
     return (progress = similar(slot), minima = minima)
 end
 
+function _pluq_ka_subgroup_pivot!(slot, A, k, m, n, N, mode, progress)
+    return _pluq_subgroup_pivot!(slot, A, k, m, n, N, mode; progress)
+end
+
 function _pluq_ka_complete!(
     A,
     N,
@@ -291,22 +294,20 @@ function _pluq_ka_complete!(
     backend = KernelAbstractions.get_backend(A)
     mode = options.pivot_warp_kernel
     is_metal = _storage_backend(A) === Val(:metal)
-    subgroup_width = is_metal ? _pluq_pivot_subgroup_width(backend, mode) : 0
-    batch_size = is_metal ? _PLUQ_KA_METAL_PIVOT_BATCH_SIZE : _PLUQ_KA_PIVOT_BATCH_SIZE
-    hint = is_metal ? expected_rank : nothing
+    subgroup_width = _pluq_pivot_subgroup_width(backend, mode)
     fill!(progress, Int32(k - 1))
     batch_start = k
     while batch_start <= last
-        batch_end = if batch_start == k && hint !== nothing
-            clamp(hint, k - 1, last - 1) + 1
+        batch_end = if batch_start == k && expected_rank !== nothing
+            clamp(expected_rank, k - 1, last - 1) + 1
         else
-            batch_start + min(batch_size, last - batch_start + 1) - 1
+            batch_start + min(_PLUQ_KA_PIVOT_BATCH_SIZE, last - batch_start + 1) - 1
         end
         for pivot = batch_start:batch_end
             rows = m - pivot + 1
             area = rows * (n - pivot + 1)
             if rows <= subgroup_width
-                _pluq_subgroup_pivot!(slot, A, pivot, m, n, N, mode; progress)
+                _pluq_ka_subgroup_pivot!(slot, A, pivot, m, n, N, mode, progress)
             else
                 _pluq_ka_launch_pivot!(
                     slot,
@@ -336,10 +337,10 @@ end
     pluq_rectangular_rank_reference_gpu!(A, N, m, n; options=PLUQOptions(), expected_rank=nothing)
 
 Factor the logical rectangle by complete pivoting and return its permutations and rank.
-On Metal, read progress after batches of up to 64 pivots. An `expected_rank`
-instead schedules the first read one pivot beyond the hint, bounded by the
-remaining pivot range. Later batches use the usual limit. The pivot search
-determines the returned rank even when the hint is inaccurate.
+Read progress after batches of up to 64 pivots.
+An `expected_rank` schedules the first read one pivot beyond the hint, bounded
+by the remaining pivot range. Later batches use the backend's usual limit.
+The pivot search determines the returned rank even when the hint is inaccurate.
 """
 function pluq_rectangular_rank_reference_gpu!(
     A::AbstractMatrix,
@@ -355,14 +356,15 @@ function pluq_rectangular_rank_reference_gpu!(
     logical = _logical_view(A, (m, n))
     _launch_mod_arrays!(logical, logical, N, _PLUQ_KA_GROUP_SIZE)
     p, q = _pluq_ka_device_permutations(A, m, n)
-    slot = similar(_elementwise_native_root(A), Int32, 1)
+    native = _elementwise_native_root(A)
+    slot = similar(native, Int32, 1)
     rank = _pluq_ka_complete!(
         A,
         N,
         p,
         q,
         slot,
-        Vector{Int32}(undef, 1),
+        _pluq_host_rank_buffer(native),
         1,
         m,
         n;

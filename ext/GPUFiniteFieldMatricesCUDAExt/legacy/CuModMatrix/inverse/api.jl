@@ -44,12 +44,6 @@ function _validate_inverse_matmul_modulus(A::CuModMatrix)
     return nothing
 end
 
-function _pluq_host_i32_buffer()
-    hostbuf = Vector{Int32}(undef, 1)
-    CUDA.pin(hostbuf)
-    return hostbuf
-end
-
 function _pluq_read_i32!(hostbuf::Vector{Int32}, devbuf)
     copyto!(hostbuf, devbuf)
     return Int(hostbuf[1])
@@ -124,62 +118,6 @@ end
 function _resolve_options(options::PLUQOptions, A::CuModMatrix)
     _validate_inverse_modulus(options, A)
     return _pluq_autotune_options(options, max(rows(A), cols(A)), eltype(parent(A)))
-end
-
-"""
-    pluq!(A; options=PLUQOptions())
-
-Compute a blocked PLUQ factorization in place on GPU-resident data and return
-`PLUQ` with packed LU and permutation vectors.
-
-`modulus(A)` must be prime. Pass `check_prime=true` in `PLUQOptions` to validate this
-precondition on the host before launching GPU kernels.
-"""
-function pluq!(A::CuModMatrix; options::PLUQOptions = PLUQOptions())
-    opts = _resolve_options(options, A)
-    m = rows(A)
-    n = cols(A)
-    p, q, rank = if m == n
-        pluq_blocked_gpu!(parent(A), modulus(A), opts, n)
-    else
-        # Normal dense panels complete entirely on device.  Retain an exact
-        # copy only to recover the rare zero-column event with the established
-        # complete-pivot reference factorization.
-        original = copy(parent(A))
-        bp, bq, brank =
-            pluq_rectangular_rank_gpu!(parent(A), modulus(A), m, n, options = opts)
-        if brank == min(m, n)
-            bp, bq, brank
-        else
-            # The failed panel has queued writes on the default stream. Make
-            # the restore explicit before the exceptional reference fallback.
-            CUDA.synchronize()
-            copyto!(parent(A), original)
-            CUDA.synchronize()
-            pluq_rectangular_rank_reference_gpu!(
-                parent(A),
-                modulus(A),
-                m,
-                n,
-                options = opts,
-            )
-        end
-    end
-    return PLUQ(A, p, q, rank)
-end
-
-"""
-    pluq(A; options=PLUQOptions())
-
-Compute a blocked PLUQ factorization on a copy of `A`.
-
-`modulus(A)` must be prime. Pass `check_prime=true` in `PLUQOptions` to validate this
-precondition on the host before launching GPU kernels.
-"""
-function pluq(A::CuModMatrix; options::PLUQOptions = PLUQOptions())
-    Adata = copy(parent(A))
-    Awork = CuModMatrix(Adata; modulus = modulus(A), new_size = size(A))
-    return pluq!(Awork, options = options)
 end
 
 """
@@ -497,8 +435,8 @@ function inverse_pluq(A::CuModMatrix; options::PLUQOptions = PLUQOptions())
     # P*A*Q = L*U implies A^-1 = Q*U^-1*L^-1*P.  The stored vectors are
     # gather permutations, so applying Q and P on these opposite sides needs
     # their inverse gather maps.
-    pdev = CuArray(Int32.(pluq_inverse_perm(F.q)))
-    qdev = CuArray(Int32.(pluq_inverse_perm(F.p)))
+    pdev = CuArray(Int32.(FFM.pluq_inverse_perm(F.q)))
+    qdev = CuArray(Int32.(FFM.pluq_inverse_perm(F.p)))
     out = zeros(CuModMatrix{eltype(parent(A))}, n, n; modulus = modulus(A))
     tx = 16
     ty = 16
@@ -1201,8 +1139,7 @@ end
 function _copy_batch_matrices(mats::AbstractVector{<:CuModMatrix{T}}) where {T}
     out = Vector{CuModMatrix{T}}(undef, length(mats))
     for i in eachindex(mats)
-        A = mats[i]
-        out[i] = CuModMatrix(copy(parent(A)); modulus = modulus(A), new_size = size(A))
+        out[i] = FFM._pluq_copy(mats[i])
     end
     return out
 end
@@ -1210,8 +1147,7 @@ end
 function _copy_batch_matrices(mats::AbstractVector{<:CuModMatrix})
     out = Vector{CuModMatrix}(undef, length(mats))
     for i in eachindex(mats)
-        A = mats[i]
-        out[i] = CuModMatrix(copy(parent(A)); modulus = modulus(A), new_size = size(A))
+        out[i] = FFM._pluq_copy(mats[i])
     end
     return out
 end

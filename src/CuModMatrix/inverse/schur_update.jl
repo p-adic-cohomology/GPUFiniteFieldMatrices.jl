@@ -38,33 +38,30 @@ function _pluq_schur_update_block!(A, q, panel, rows, cols, options)
     L = view(A, rows, panel)
     U = view(A, panel, cols)
     trailing = view(A, rows, cols)
-    if _ordinary_vendor_budget(A, q) >= length(panel)
-        # The destination and factors share one packed backing matrix. A
-        # separate product allows the checked vendor API to enforce its alias
-        # contract before the exact in-place subtraction.
-        product = stripe_mul(GPUModArray(L; modulus = q), GPUModArray(U; modulus = q))
-        data = _logical_view(parent(product), size(product))
-        _launch_binary_arrays!(
-            trailing,
-            trailing,
-            data,
-            q,
-            Val(:sub),
-            _ELEMENTWISE_WORKGROUP_SIZE,
-        )
-    else
-        tile = min(options.schur_tile, 16)
-        _launch_ordinary_matmul!(
-            trailing,
-            L,
-            U,
-            q,
-            tile,
-            options.schur_transpose_u,
-            Val(true),
-        )
-    end
+    _pluq_vendor_schur!(_storage_backend(A), trailing, L, U, q) && return A
+
+    tile = min(options.schur_tile, 16)
+    _launch_ordinary_matmul!(trailing, L, U, q, tile, options.schur_transpose_u, Val(true))
     return A
+end
+
+"""
+Try an exact vendor Schur update and return whether the update was queued.
+Use a separate product with vendor APIs that require disjoint backing storage.
+"""
+function _pluq_vendor_schur!(::Val, trailing, L, U, q)
+    _ordinary_vendor_budget(trailing, q) >= size(L, 2) || return false
+    product = stripe_mul(GPUModArray(L; modulus = q), GPUModArray(U; modulus = q))
+    data = _logical_view(parent(product), size(product))
+    _launch_binary_arrays!(
+        trailing,
+        trailing,
+        data,
+        q,
+        Val(:sub),
+        _ELEMENTWISE_WORKGROUP_SIZE,
+    )
+    return true
 end
 
 function pluq_schur_update_gpu!(A, N, k0, kend, n; options::PLUQOptions = PLUQOptions())

@@ -5,7 +5,7 @@ using CUDA: CuArray, CuDeviceVector, CuRef, CuStaticSharedArray, CuStream
 using CUDA.CUDACore:
     @cuda, blockDim, blockIdx, gridDim, sync_threads, synchronize, threadIdx
 using DispatchDoctor: @stable
-using LinearAlgebra: LinearAlgebra, I, mul!, rank
+using LinearAlgebra: LinearAlgebra, I, mul!
 using SparseArrays: SparseArrays
 import GPUFiniteFieldMatrices
 import GPUFiniteFieldMatrices: GPUModArray, CuModArray, CuModMatrix, CuModVector
@@ -13,7 +13,7 @@ import GPUFiniteFieldMatrices: KaratsubaArray
 import GPUFiniteFieldMatrices: _backend_instance
 import GPUFiniteFieldMatrices: PLUQ, PLUQOptions, ModulusMismatchError
 import GPUFiniteFieldMatrices: modulus, low_modulus, high_modulus, low_part, high_part
-import GPUFiniteFieldMatrices: sub!, mod!
+import GPUFiniteFieldMatrices: mod!
 import GPUFiniteFieldMatrices: similar_with_modulus, stripe_mul!, karatsuba_gemv!
 import GPUFiniteFieldMatrices: divide_elements!, pluq, pluq!
 import GPUFiniteFieldMatrices: inverse_pluq, pluq_batched!, pluq_batched, inverse_batched
@@ -33,12 +33,10 @@ import GPUFiniteFieldMatrices: _backend_default_component_type
 import GPUFiniteFieldMatrices: find_max_ops, find_max_stripe_ops
 import GPUFiniteFieldMatrices: inverse_permutation
 import GPUFiniteFieldMatrices: _padded_extent, _padded_size
-import GPUFiniteFieldMatrices: _pluq_extract_L, _pluq_extract_U
 import GPUFiniteFieldMatrices:
     _karatsuba_matmul_product_plan, _karatsuba_gemv_validate_radices
 import GPUFiniteFieldMatrices: _karatsuba_gemv_precision_plan
 import GPUFiniteFieldMatrices: _karatsuba_zero_component
-import KernelAbstractions
 import KernelInterface
 
 const FFM = GPUFiniteFieldMatrices
@@ -67,12 +65,8 @@ include("GPUFiniteFieldMatricesCUDAExt/karatsuba_methods.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/basecase_pluq.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/rectangular_pluq.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/trsm.jl")
-include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/schur_update.jl")
-include(
-    "GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/blocked_recursive_pluq.jl",
-)
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/extract.jl")
-include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/validation.jl")
+include("GPUFiniteFieldMatricesCUDAExt/pluq.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/api.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/inverse/batched_tiny.jl")
 
