@@ -118,6 +118,7 @@ if GFM_TEST_METAL_LOADED
 end
 
 if GFM_TEST_METAL_FUNCTIONAL
+    include("metal_batch_storage_test.jl")
     include("metal_products_test.jl")
     include("metal_karatsuba_storage_test.jl")
     include("metal_karatsuba_products_test.jl")
