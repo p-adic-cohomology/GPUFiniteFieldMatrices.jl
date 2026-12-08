@@ -118,6 +118,9 @@ if GFM_TEST_METAL_LOADED
 end
 
 if GFM_TEST_METAL_FUNCTIONAL
+    include("metal_batch_storage_test.jl")
+    include("metal_batch_products_test.jl")
+    include("metal_karatsuba_batch_products_test.jl")
     include("metal_products_test.jl")
     include("metal_karatsuba_storage_test.jl")
     include("metal_karatsuba_products_test.jl")
@@ -217,14 +220,19 @@ end
     # part of the stable public API.
     private_extension_bindings = (
         :_ELEMENTWISE_WORKGROUP_SIZE,
+        :_accumulate_batch_stripes!,
         :_backend_available,
         :_backend_instance,
         :_backend_default_component_type,
         :_backend_default_plan_type,
         :_backend_symbol,
+        :_batch_dense,
+        :_batch_vendor_stripes!,
+        :_check_batch_backend,
         :_construct_modular_array,
         :_elementwise_native_root,
         :_karatsuba_allocating_product,
+        :_karatsuba_backing_size,
         :_karatsuba_check_device,
         :_karatsuba_check_product_aliases,
         :_karatsuba_component,
@@ -267,11 +275,13 @@ end
         :_stripe_safe_chunk,
         :_storage_modulus_limit,
         :_storage_backend,
+        :_upload_mod_batch,
         :mod!,
         :rscalar_sub!,
         :_validate_backend_storage,
         :_validate_native_wrap,
         :_validate_storage_modulus,
+        :_with_batch_device,
         :CuStorage,
         :MtlStorage,
         :_modular_host_values,
@@ -310,6 +320,7 @@ end
             :gemm!,
             :gemv!,
             :gemv_batched!,
+            :gemm_strided_batched!,
             Symbol("@atomic"),
             :DefaultStorageMode,
             :default_memory,

@@ -139,6 +139,45 @@ integer within that budget. A product with zero inner dimension returns
 logical zeros after validation. Its default budget can be zero, while an explicit
 `max_ops` still requires a positive safe budget.
 
+### Strided batches
+
+`mod_matrix_batch` uploads a dense `(row, column, batch)` stack as one GPU
+array. `mod_vector_batch` uses `(entry, batch)`. Both accept equal-shape host
+collections or typed CPU pointers with explicit pitches. They also wrap
+compatible dense GPU storage in place. Each batch has one modulus and keeps
+its logical batch count.
+
+```julia
+using GPUFiniteFieldMatrices, Metal
+
+opts = (; modulus = 101, backend = :metal, storage = Metal.PrivateStorage,
+        mod = false)
+A = mod_matrix_batch(Float32, rand(0:100, 17, 23, 8); opts...)
+B = mod_matrix_batch(Float32, rand(0:100, 23, 11, 8); opts...)
+C = mod_matrix_batch(Float32, zeros(Float32, 17, 11, 8); opts...)
+mul_batched!(C, A, B)
+```
+
+For matrix-vector batches, pass vector stacks as the destination and right
+operand. The operation uses exact accumulation stripes and clears physical
+destination padding. Metal requires Float32 for products. CUDA supports
+Float16, Float32 and Float64 under its exactness and math-mode requirements.
+
+For Karatsuba matrix batches, use `to_karatsuba` on a GPU matrix stack and an
+output allocated with `zeros(KaratsubaArray{Float32,3}, m, n, batch; ...)`.
+Initialize each operand with `GPUFiniteFieldMatrices.initialize_plan!` before
+calling `mul_batched!`. Input digits must be canonical for their split moduli.
+The inputs share a low radix, and the destination can use a different one.
+The product is reduced modulo the destination's low radix times its high
+modulus. Keep each destination and its scratch plans exclusive until the
+GPU work completes.
+
+See [the Metal benchmark](test/Experiments/strided_batch_benchmark.jl) for
+warmed GPU-resident comparisons with the per-item product. Run it in a Julia
+environment containing this checkout and Metal 1.12.1. The reported staging
+bytes count packed operand stripe buffers, and the Karatsuba plan bytes
+count reusable GPU arrays.
+
 ## Factorization and inverses
 
 Use a prime modulus for PLUQ, rank, and inversion. Use `det(A)` or

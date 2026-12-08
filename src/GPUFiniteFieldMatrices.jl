@@ -71,6 +71,7 @@ end
 
 # Device kernels must not contain DispatchDoctor host-side instrumentation.
 include("CuModMatrix/kernel_ops/elementwise.jl")
+include("CuModMatrix/batch_storage.jl")
 include("KaratsubaMatrix/conversion_kernels.jl")
 include("KaratsubaMatrix/elementwise_kernels.jl")
 include("KaratsubaMatrix/device_operations.jl")
@@ -89,6 +90,8 @@ include("CuModMatrix/inverse/api.jl")
 include("CuModMatrix/inverse/batched_tiny.jl")
 
 include("CuModMatrix/kernel_mul/stripe_mul.jl")
+include("CuModMatrix/kernel_mul/batch_products.jl")
+include("KaratsubaMatrix/batch_products.jl")
 include("CuModMatrix/kernel_mul/mat_mul_gpu_direct.jl")
 include("CuModMatrix/kernel_mul/mat_mul_ops.jl")
 include("CuModMatrix/inverse/schur_update.jl")
@@ -96,6 +99,8 @@ include("CuModMatrix/triangular/substitution_inplace.jl")
 include("CuModMatrix/triangular/triangular_inverse_no_copy.jl")
 
 export GPUModArray, GPUModMatrix, GPUModVector, CuModArray, CuModMatrix, CuModVector
+export GPUModMatrixBatch, GPUModVectorBatch, mod_matrix_batch, mod_vector_batch
+export mul_batched!
 export MtlModArray, MtlModMatrix, MtlModVector
 export KaratsubaArray, KaratsubaMatrix, KaratsubaVector
 export to_karatsuba, from_karatsuba

@@ -17,6 +17,15 @@ function _cuda_storage(array::AbstractArray{T,D}) where {T,D}
 end
 
 FFM._storage_backend(::CuArray) = Val(:cuda)
+FFM._batch_dense(::CuArray) = true
+
+function FFM._upload_mod_batch(::Val{:cuda}, values, dims, modulus; storage, device)
+    _cuda_storage_mode(storage)
+    data = _with_cuda_device(device) do
+        CuArray(values)
+    end
+    return _construct_cuda_storage(eltype(values), data, dims, modulus)
+end
 
 function _cuda_storage_mode(storage)
     storage === :default ||

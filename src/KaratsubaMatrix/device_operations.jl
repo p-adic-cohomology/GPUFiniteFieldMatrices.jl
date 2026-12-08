@@ -18,11 +18,14 @@ function _on_karatsuba_device(f::F, native) where {F}
     end
 end
 
+_karatsuba_backing_size(dims::Dims) = _padded_size(dims)
+_karatsuba_backing_size(dims::Dims{3}) = dims
+
 function _karatsuba_device_plan(source, radix::Int)
     native = _karatsuba_native(source)
     _validate_backend_storage(_storage_backend(native), eltype(source), radix)
     return _on_karatsuba_device(native) do _, root
-        plan = similar(root, eltype(source), _padded_size(size(source)))
+        plan = similar(root, eltype(source), _karatsuba_backing_size(size(source)))
         fill!(plan, zero(eltype(source)))
         GPUModArray(plan; modulus = radix, new_size = size(source))
     end
@@ -67,7 +70,7 @@ function _karatsuba_split_device(::Type{T}, A, N1::Int, N2::Int, M::Int) where {
     end
 
     dims = size(A)
-    result_dims = wrapped ? _padded_size(dims) : dims
+    result_dims = wrapped ? _karatsuba_backing_size(dims) : dims
     low_storage, high_storage = _on_karatsuba_device(native) do backend, root
         low = similar(root, T, result_dims)
         high = similar(root, T, result_dims)
