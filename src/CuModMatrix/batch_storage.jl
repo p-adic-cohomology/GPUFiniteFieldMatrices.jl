@@ -20,8 +20,17 @@ function _mod_batch(
     device = nothing,
 ) where {T}
     if _storage_backend(values) !== nothing
-        _batch_dense(values) || throw(ArgumentError("a batch requires dense native storage"))
-        return _construct_modular_array(T, values; modulus, new_size, backend, storage, device)
+        _batch_dense(values) ||
+            throw(ArgumentError("a batch requires dense native storage"))
+        return _construct_modular_array(
+            T,
+            values;
+            modulus,
+            new_size,
+            backend,
+            storage,
+            device,
+        )
     end
     selected = _requested_backend(backend)
     _require_backend(selected)
@@ -70,7 +79,8 @@ function _batch_pitches(spec, count, minimum)
     pitches = spec isa Integer ? (spec,) : spec
     (pitches isa AbstractVector || pitches isa Tuple) ||
         throw(ArgumentError("expected an integer pitch or a collection of pitches"))
-    spec isa Integer || length(pitches) == count ||
+    spec isa Integer ||
+        length(pitches) == count ||
         throw(DimensionMismatch("one pitch is required per pointer"))
     all(pitch -> pitch isa Integer && pitch >= minimum, pitches) ||
         throw(ArgumentError("pitches must be integers ≥ $minimum"))
@@ -118,8 +128,11 @@ keeps the batch dimension exact.
 mod_matrix_batch(::Type{T}, stack::AbstractArray{S,3}; kwargs...) where {T,S} =
     _mod_batch(T, stack; kwargs...)
 
-mod_matrix_batch(::Type{T}, matrices::AbstractVector{<:AbstractMatrix}; kwargs...) where {T} =
-    _pack_batch(T, matrices, 2; kwargs...)
+mod_matrix_batch(
+    ::Type{T},
+    matrices::AbstractVector{<:AbstractMatrix};
+    kwargs...,
+) where {T} = _pack_batch(T, matrices, 2; kwargs...)
 
 function mod_matrix_batch(
     ::Type{T},
@@ -140,7 +153,7 @@ function mod_matrix_batch(
         for (index, ptr) in enumerate(pointers)
             pitch = pitches[index]
             source = _batch_pointer_span(ptr, rows, pitch, cols)
-            for col in 1:cols
+            for col = 1:cols
                 offset = (col - 1) * pitch
                 column = view(source, (offset+1):(offset+rows))
                 copyto!(view(packed, :, col, index), _batch_host_values(T, column, N, mod))
@@ -165,8 +178,11 @@ pointer. The storage, normalization and lifetime rules match
 mod_vector_batch(::Type{T}, stack::AbstractMatrix; kwargs...) where {T} =
     _mod_batch(T, stack; kwargs...)
 
-mod_vector_batch(::Type{T}, vectors::AbstractVector{<:AbstractVector}; kwargs...) where {T} =
-    _pack_batch(T, vectors, 1; kwargs...)
+mod_vector_batch(
+    ::Type{T},
+    vectors::AbstractVector{<:AbstractVector};
+    kwargs...,
+) where {T} = _pack_batch(T, vectors, 1; kwargs...)
 
 function mod_vector_batch(
     ::Type{T},

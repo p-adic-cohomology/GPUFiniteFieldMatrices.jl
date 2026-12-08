@@ -10,7 +10,7 @@ end
     mul_batched!(C::KaratsubaArray{T,3}, A, B)
 
 Multiply corresponding matrix slices in homogeneous Karatsuba stacks.
-Use [`to_karatsuba`](@ref) on a GPU matrix stack, or construct the stack from
+Use `to_karatsuba` on a GPU matrix stack, or construct the stack from
 dense GPU component planes. Initialize each operand's plan before calling.
 Plans and destinations require exclusive use while the GPU work is in
 flight. Repeated input `A === B` uses one sum plan.

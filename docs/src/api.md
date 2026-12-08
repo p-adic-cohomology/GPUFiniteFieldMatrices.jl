@@ -143,6 +143,20 @@ stripe_mul
 stripe_mul!
 ```
 
+### Strided matrix and vector batches
+
+A `GPUModMatrixBatch{T}` is a `GPUModArray{T,3}` with axes (row, column,
+batch). A `GPUModVectorBatch{T}` has axes (entry, batch) and shares its type
+with `GPUModMatrix{T}`. Use the explicit constructors to upload dense
+host stacks, pack equal-shape host allocations, or wrap dense GPU storage.
+`mul_batched!` processes corresponding slices of caller-provided stacks.
+
+```@docs
+mod_matrix_batch
+mod_vector_batch
+mul_batched!
+```
+
 ## PLUQ, rank, and determinant
 
 Use a prime modulus for factorization, rank, determinant, and inverse

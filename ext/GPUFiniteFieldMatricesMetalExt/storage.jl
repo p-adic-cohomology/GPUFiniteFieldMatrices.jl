@@ -19,7 +19,12 @@ FFM._storage_backend(::Metal.MtlArray) = Val(:metal)
 FFM._batch_dense(::Metal.MtlArray) = true
 
 function FFM._upload_mod_batch(
-    ::Val{:metal}, values::Array{T,D}, dims, modulus; storage, device,
+    ::Val{:metal},
+    values::Array{T,D},
+    dims,
+    modulus;
+    storage,
+    device,
 ) where {T,D}
     mode = _metal_mode(storage)
     data = _with_metal_device(device) do
