@@ -35,7 +35,7 @@ function _karatsuba_zero_component(
     )
     CUDA.functional() || throw(ArgumentError("the selected CUDA backend is not functional"))
     native = _with_cuda_device(device) do
-        result = CuArray{T,D,M}(undef, _padded_size(dims))
+        result = CuArray{T,D,M}(undef, FFM._karatsuba_backing_size(dims))
         fill!(result, zero(T))
     end
     return _construct_cuda_storage(T, native, dims, component_modulus)

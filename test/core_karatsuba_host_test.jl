@@ -731,3 +731,18 @@ end
     @test_throws DimensionMismatch copy!(C, G.to_karatsuba(Int128[2]; modulus = 19))
     @test Base.Array(C) == values
 end
+@testset "Wide Karatsuba residue recombination" begin
+    q = (Int64(1) << 53) - 111
+    p0, p1, p2 = (q - 37, 197, q - 87)
+    radix = (Int64(1) << 23) - 23
+    radix2 = Int64(mod(BigInt(radix)^2, q))
+    expected = mod(BigInt(p0) + radix * (BigInt(p1) - p0 - p2) + radix2 * BigInt(p2), q)
+    @test GPUFiniteFieldMatrices._karatsuba_gemm_residue(
+        Float64(p0),
+        Float64(p1),
+        Float64(p2),
+        radix,
+        radix2,
+        q,
+    ) == expected
+end

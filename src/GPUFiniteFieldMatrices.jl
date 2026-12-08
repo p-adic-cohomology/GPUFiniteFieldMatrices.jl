@@ -91,6 +91,7 @@ include("CuModMatrix/inverse/batched_tiny.jl")
 
 include("CuModMatrix/kernel_mul/stripe_mul.jl")
 include("CuModMatrix/kernel_mul/batch_products.jl")
+include("KaratsubaMatrix/batch_products.jl")
 include("CuModMatrix/kernel_mul/mat_mul_gpu_direct.jl")
 include("CuModMatrix/kernel_mul/mat_mul_ops.jl")
 include("CuModMatrix/inverse/schur_update.jl")

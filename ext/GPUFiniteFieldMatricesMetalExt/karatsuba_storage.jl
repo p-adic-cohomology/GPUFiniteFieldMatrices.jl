@@ -59,13 +59,12 @@ function FFM._karatsuba_zero_component(
     S === _karatsuba_metal_wrapper(T, Val(D), Mode) || throw(
         ArgumentError("Karatsuba zero factories require dense Metal component storage"),
     )
-    return zeros(
-        MtlModArray{T,D},
-        dims...;
-        modulus = component_modulus,
-        storage = Mode,
-        device,
-    )
+    Metal.functional() ||
+        throw(ArgumentError("the selected Metal backend is not functional"))
+    data = _with_metal_device(device) do
+        _metal_zeros(T, FFM._karatsuba_backing_size(dims), Mode)
+    end
+    return _wrap_metal_storage(data, dims, component_modulus)
 end
 
 function FFM._karatsuba_zero_component(

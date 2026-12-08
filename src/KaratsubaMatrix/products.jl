@@ -19,15 +19,18 @@ function _karatsuba_product_plan(K::KaratsubaArray)
     return plan
 end
 
-function _karatsuba_product_planes(K::KaratsubaArray)
+function _karatsuba_product_storage(K::KaratsubaArray)
     planes = (low_part(K), high_part(K), _karatsuba_product_plan(K))
     all(plane -> size(plane) == size(K), planes) || throw(
         DimensionMismatch(
             "Karatsuba components and scratch must have the same logical size",
         ),
     )
-    return map(_karatsuba_logical_view, planes)
+    return planes
 end
+
+_karatsuba_product_planes(K::KaratsubaArray) =
+    map(_karatsuba_logical_view, _karatsuba_product_storage(K))
 
 function _karatsuba_check_product_aliases(c, a, b, same_input)
     sources = (a[1], a[2], b[1], b[2])
@@ -87,8 +90,23 @@ function _karatsuba_sum_planes!(low, high, sum)
     return sum
 end
 
-# Metal GEMM products are reduced modulo Q <= 2^24. The weighted sum of
-# the three Int64 residues fits in Int64 even at that endpoint.
+@inline function _karatsuba_gemm_residue(p0::Float32, p1, p2, rad, rad2, q)
+    p0_i, p1_i, p2_i =
+        unsafe_trunc(Int64, p0), unsafe_trunc(Int64, p1), unsafe_trunc(Int64, p2)
+    cross = p1_i - p0_i - p2_i
+    return mod(p0_i + rad * cross + rad2 * p2_i, q)
+end
+
+@inline function _karatsuba_gemm_residue(p0::Float64, p1, p2, rad, rad2, q)
+    p0_u, p1_u, p2_u =
+        unsafe_trunc(UInt64, p0), unsafe_trunc(UInt64, p1), unsafe_trunc(UInt64, p2)
+    Q = UInt64(q)
+    cross = _sub_mod_u64(_sub_mod_u64(p1_u, p0_u, Q), p2_u, Q)
+    middle = _mul_mod_u64(UInt64(rad), cross, Q)
+    high = _mul_mod_u64(UInt64(rad2), p2_u, Q)
+    return Int64(_add_mod_u64(_add_mod_u64(p0_u, middle, Q), high, Q))
+end
+
 @kernel inbounds = true function _karatsuba_gemm_recombine_kernel!(
     low,
     high,
@@ -99,11 +117,8 @@ end
     q,
 )
     i = @index(Global, Linear)
-    p0_i = unsafe_trunc(Int64, low[i])
-    p1_i = unsafe_trunc(Int64, high[i])
-    p2_i = unsafe_trunc(Int64, p2[i])
-    cross = p1_i - p0_i - p2_i
-    value = mod(p0_i + radix_mod_q * cross + radix_squared_mod_q * p2_i, q)
+    value =
+        _karatsuba_gemm_residue(low[i], high[i], p2[i], radix_mod_q, radix_squared_mod_q, q)
     hi, lo = divrem(value, radix)
     low[i] = lo
     high[i] = hi
