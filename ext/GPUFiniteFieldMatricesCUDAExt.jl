@@ -57,6 +57,7 @@ include("GPUFiniteFieldMatricesCUDAExt/cumod_methods.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/kernel_mul/mat_mul_gpu_direct.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/CuModMatrix/kernel_mul/mat_mul_ops.jl")
 include("GPUFiniteFieldMatricesCUDAExt/stripe_mul.jl")
+include("GPUFiniteFieldMatricesCUDAExt/batch_products.jl")
 include("GPUFiniteFieldMatricesCUDAExt/legacy/KaratsubaMatrix/KaratsubaKernels.jl")
 include("GPUFiniteFieldMatricesCUDAExt/karatsuba_methods.jl")
 # The v0.4.0 CUDA elementwise kernels remain under legacy/ for comparison.
