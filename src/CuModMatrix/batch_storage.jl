@@ -99,8 +99,8 @@ function _check_batch_pointers(pointers::AbstractVector{Ptr{S}}, active) where {
 end
 
 function _batch_pointer_span(ptr::Ptr{S}, width, step, count) where {S}
-    span = Base.checked_add(width, Base.checked_mul(step, count - 1))
-    Base.checked_mul(span, sizeof(S))
+    span = Base.Checked.checked_add(width, Base.Checked.checked_mul(step, count - 1))
+    Base.Checked.checked_mul(span, sizeof(S))
     return unsafe_wrap(Vector{S}, ptr, span; own = false)
 end
 
